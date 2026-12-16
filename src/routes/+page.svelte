@@ -1239,6 +1239,7 @@
 {#if showCreate && config}
   <CreateModal
     templates={config.template_files}
+    prefixes={config.name_prefixes}
     oncreate={handleCreate}
     onclose={() => (showCreate = false)}
   />

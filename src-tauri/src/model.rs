@@ -223,6 +223,9 @@ pub struct AppConfig {
     pub stale_days: u32,
     #[serde(default = "default_templates")]
     pub template_files: Vec<String>,
+    /// 新規作成で選べる接頭辞。日付のすぐ後ろ、作業名の前に入れる
+    #[serde(default)]
+    pub name_prefixes: Vec<String>,
     /// タスクに属さないが日常的に開く場所（一時置き・共有の資料置き場など）。
     /// 作業ディレクトリとアーカイブは設定不要で常に開けるため、ここには入れない
     #[serde(default)]
@@ -285,6 +288,7 @@ impl Default for AppConfig {
             hotkey: default_hotkey(),
             stale_days: default_stale_days(),
             template_files: default_templates(),
+            name_prefixes: Vec::new(),
             places: Vec::new(),
             saved_filters: Vec::new(),
             theme: Theme::default(),

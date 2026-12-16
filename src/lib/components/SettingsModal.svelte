@@ -35,6 +35,7 @@
   let hotkey = $state(initial.hotkey);
   let staleDays = $state(initial.stale_days);
   let templatesText = $state(initial.template_files.join('\n'));
+  let prefixesText = $state((initial.name_prefixes ?? []).join('\n'));
   let placesText = $state((initial.places ?? []).join('\n'));
   // 「名前 = クエリ」を 1 行 1 つ。欄で直接並べ替え・削除できる
   let filtersText = $state(
@@ -104,6 +105,15 @@
         .split('\n')
         .map((s) => s.trim())
         .filter(Boolean),
+      // 末尾の空白は区切りとして使えるように残す
+      name_prefixes: [
+        ...new Set(
+          prefixesText
+            .split('\n')
+            .map((s) => s.trimStart())
+            .filter(Boolean)
+        ),
+      ],
       places: placesText
         .split('\n')
         .map((s) => s.trim())
@@ -349,6 +359,19 @@
           placeholder={'メモ.md\n資料/'}
         ></textarea>
         <p class="hint">1行1項目。末尾が / ならフォルダを作成</p>
+      </div>
+      <div class="row">
+        <span class="label">接頭辞</span>
+        <textarea
+          class="field mono"
+          rows="3"
+          bind:value={prefixesText}
+          placeholder={'障害\n【調査】'}
+        ></textarea>
+        <p class="hint">
+          1行1つ。新規作成で選ぶと、日付の後ろ、作業名の前に入ります。
+          文字で終わるものには、区切りの _ を自動で挟みます
+        </p>
       </div>
       <div class="row">
         <span class="label">よく使う場所</span>

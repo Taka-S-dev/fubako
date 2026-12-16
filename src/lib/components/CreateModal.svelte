@@ -1,17 +1,22 @@
 <script lang="ts">
-  import { todayPrefix } from '$lib/format';
+  import { joinPrefix, newFolderName } from '$lib/format';
 
   let {
     templates,
+    prefixes,
     oncreate,
     onclose,
   }: {
     templates: string[];
+    /** 設定で登録した接頭辞。無ければ選ぶ欄を出さない */
+    prefixes: string[];
     oncreate: (name: string, useTemplate: boolean) => void;
     onclose: () => void;
   } = $props();
 
   let name = $state('');
+  // 前回の選択は残さない。気づかないまま違う接頭辞で作るのを防ぐ
+  let prefix = $state('');
   let useTemplate = $state(true);
   let inputEl: HTMLInputElement | undefined = $state();
 
@@ -19,11 +24,21 @@
     inputEl?.focus();
   });
 
-  const folderName = $derived(`${todayPrefix()}_${name.trim() || '作業名'}`);
+  // 矢印キーは押すたびに選択が変わる。そこで入力欄へ戻すと次の候補へ進めないので、
+  // キーで選んでいる間は留まり、Enter で戻す
+  let pickedByKey = false;
+  function onPrefixKeydown(e: KeyboardEvent) {
+    pickedByKey = true;
+    if (e.key !== 'Enter' && e.key !== 'Escape') return;
+    e.preventDefault();
+    inputEl?.focus();
+  }
+
+  const folderName = $derived(newFolderName(prefix, name.trim()));
 
   function submit() {
     if (!name.trim()) return;
-    oncreate(name.trim(), useTemplate);
+    oncreate(joinPrefix(prefix, name.trim()), useTemplate);
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -47,15 +62,33 @@
     tabindex="-1"
   >
     <h2>新しい作業</h2>
-    <input
-      class="field big"
-      bind:this={inputEl}
-      bind:value={name}
-      placeholder="作業名（例: 障害調査）"
-      onkeydown={onkeydown}
-    />
+    <div class="name-row">
+      {#if prefixes.length > 0}
+        <!-- マウスで選んだら、そのまま作業名を打てるよう入力欄へ戻す -->
+        <select
+          class="field prefix"
+          aria-label="接頭辞"
+          bind:value={prefix}
+          onpointerdown={() => (pickedByKey = false)}
+          onchange={() => !pickedByKey && inputEl?.focus()}
+          onkeydown={onPrefixKeydown}
+        >
+          <option value="">接頭辞なし</option>
+          {#each prefixes as p, i (i)}
+            <option value={p}>{p}</option>
+          {/each}
+        </select>
+      {/if}
+      <input
+        class="field big"
+        bind:this={inputEl}
+        bind:value={name}
+        placeholder="作業名（例: 障害調査）"
+        onkeydown={onkeydown}
+      />
+    </div>
     <p class="preview">
-      作成されるフォルダ: <span class="mono">{folderName}</span>
+      作成されるフォルダ: <span class="mono">{folderName}</span>{#if !name.trim()}<span class="unset">（作業名）</span>{/if}
     </p>
     {#if templates.length > 0}
       <label class="tpl">
@@ -92,7 +125,18 @@
     margin: 0 0 12px;
     font-size: 15px;
   }
+  .name-row {
+    display: flex;
+    gap: 8px;
+  }
+  .prefix {
+    flex: none;
+    width: auto;
+    max-width: 40%;
+  }
   .big {
+    flex: 1;
+    min-width: 0;
     font-size: 15px;
     padding: 10px 12px;
   }
@@ -104,6 +148,11 @@
   .preview .mono {
     color: var(--manila);
     font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  /* まだ打っていない部分。入力済みの名前と見分けられるよう薄くする */
+  .unset {
+    color: var(--ink-3);
   }
   .tpl {
     display: flex;

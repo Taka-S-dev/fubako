@@ -94,6 +94,23 @@ export function isoMonth(d: Date): string {
   return isoDate(d).slice(0, 7);
 }
 
+/**
+ * 接頭辞と作業名をつなぐ。文字で終わる接頭辞は作業名と見分けがつかなくなるので `_` を挟み、
+ * 記号や空白で終わるもの（`【調査】` や `調査-` など）は、それを区切りとみなしてそのままつなぐ
+ */
+export function joinPrefix(prefix: string, name: string): string {
+  return prefix + (/[\p{L}\p{M}\p{N}]$/u.test(prefix) ? '_' : '') + name;
+}
+
+/**
+ * 新しく作るフォルダの名前。接頭辞は日付の後ろに入れる。
+ * 先頭の8桁を日付として読むので、前に入れると開始日が分からなくなる。
+ * 使えない文字の置き換えは作成側と同じにして、見せた名前と作る名前を揃える
+ */
+export function newFolderName(prefix: string, name: string): string {
+  return `${todayPrefix()}_${joinPrefix(prefix, name).trim().replace(/[\\/:*?"<>|]/g, '_')}`;
+}
+
 export function todayPrefix(): string {
   return isoDate(new Date()).replaceAll('-', '');
 }

@@ -6,6 +6,8 @@ import {
   fmtSize,
   isoDate,
   isoMonth,
+  joinPrefix,
+  newFolderName,
   parseDuration,
   todayPrefix,
 } from './format';
@@ -102,5 +104,31 @@ describe('fmtSize', () => {
     expect(fmtSize(512)).toBe('512 B');
     expect(fmtSize(1024)).toBe('1.0 KB');
     expect(fmtSize(1024 * 1024 * 3)).toBe('3.0 MB');
+  });
+});
+
+describe('joinPrefix', () => {
+  it('文字や数字で終わる接頭辞には _ を挟む', () => {
+    expect(joinPrefix('点検', '屋根')).toBe('点検_屋根');
+    expect(joinPrefix('メンバー', '屋根')).toBe('メンバー_屋根');
+    expect(joinPrefix('v2', '屋根')).toBe('v2_屋根');
+  });
+
+  it('記号や空白で終わる接頭辞と、接頭辞なしはそのままつなぐ', () => {
+    expect(joinPrefix('点検_', '屋根')).toBe('点検_屋根');
+    expect(joinPrefix('【点検】', '屋根')).toBe('【点検】屋根');
+    expect(joinPrefix('点検 ', '屋根')).toBe('点検 屋根');
+    expect(joinPrefix('', '屋根')).toBe('屋根');
+  });
+});
+
+describe('newFolderName', () => {
+  it('接頭辞は日付の後ろ、作業名の前に入る', () => {
+    expect(newFolderName('点検_', '屋根')).toBe(`${todayPrefix()}_点検_屋根`);
+    expect(newFolderName('', '屋根')).toBe(`${todayPrefix()}_屋根`);
+  });
+
+  it('フォルダ名に使えない文字は _ にする', () => {
+    expect(newFolderName('点検:', 'a/b')).toBe(`${todayPrefix()}_点検_a_b`);
   });
 });

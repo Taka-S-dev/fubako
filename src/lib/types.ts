@@ -127,6 +127,8 @@ export interface AppConfig {
   template_files: string[];
   /** タスクに属さないが日常的に開く場所 */
   places: string[];
+  /** 新規作成で選べる接頭辞。区切りの _ は作るときに補うので、書いたまま持つ */
+  name_prefixes: string[];
   /** 名前を付けて保存した絞り込み。漏斗のメニューから選ぶと、検索欄とは別に一覧に効く */
   saved_filters: SavedFilter[];
   theme: Theme;
