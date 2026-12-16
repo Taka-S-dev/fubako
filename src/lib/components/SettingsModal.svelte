@@ -2,17 +2,20 @@
   import { message, open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
   import { onMount } from 'svelte';
   import { accelFromEvent, formatAccel, isModifier } from '$lib/hotkey';
-  import type { AppConfig, Theme } from '$lib/types';
+  import type { AppConfig, SettingsTab, Theme } from '$lib/types';
 
   let {
     config,
     autostart,
+    opentab = 'storage',
     onsave,
     onpreviewtheme,
     onclose,
   }: {
     config: AppConfig;
     autostart: boolean;
+    /** 開いたときに出すタブ */
+    opentab?: SettingsTab;
     onsave: (config: AppConfig, autostart: boolean) => void;
     /** 選んだ見た目をその場で当てる。保存せず閉じれば呼び出し側が戻す */
     onpreviewtheme: (theme: Theme) => void;
@@ -131,6 +134,55 @@
   const dirty = $derived(snapshot() !== baseline);
   const canSave = $derived(!!workRoot && !!archiveRoot);
 
+  // どの設定がどのタブにあるか。見えていないタブに変更が残っていることを、印で知らせるのに使う
+  const TABS: { id: SettingsTab; label: string; keys: (keyof AppConfig)[] }[] = [
+    {
+      id: 'storage',
+      label: '保存先',
+      keys: ['work_root', 'archive_root', 'deep_archive_root', 'deep_archive_months'],
+    },
+    { id: 'create', label: '新規作成', keys: ['template_files', 'name_prefixes'] },
+    { id: 'view', label: '表示', keys: ['theme', 'stale_days', 'saved_filters', 'places'] },
+    { id: 'startup', label: '起動', keys: ['hotkey'] },
+    { id: 'links', label: '連携', keys: ['export_md', 'export_include_on_hold', 'accept_links'] },
+  ];
+  // svelte-ignore state_referenced_locally
+  let tab = $state<SettingsTab>(opentab);
+  // svelte-ignore state_referenced_locally
+  const before = current();
+  const changedTabs = $derived.by(() => {
+    const now = current();
+    return TABS.filter(
+      (t) =>
+        t.keys.some((k) => JSON.stringify(now[k]) !== JSON.stringify(before[k])) ||
+        (t.id === 'startup' && auto !== initialAutostart)
+    ).map((t) => t.id);
+  });
+
+  let bodyEl: HTMLDivElement | undefined = $state();
+  function showTab(id: SettingsTab) {
+    if (id === tab) return;
+    tab = id;
+    // 記録中のまま隠れると、押したキーがどこにも効かなくなる
+    recording = false;
+    if (bodyEl) bodyEl.scrollTop = 0;
+  }
+
+  function onTabKeydown(e: KeyboardEvent) {
+    const at = TABS.findIndex((t) => t.id === tab);
+    const last = TABS.length - 1;
+    const next = {
+      ArrowRight: at === last ? 0 : at + 1,
+      ArrowLeft: at === 0 ? last : at - 1,
+      Home: 0,
+      End: last,
+    }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    showTab(TABS[next].id);
+    document.getElementById(`settings-tab-${TABS[next].id}`)?.focus();
+  }
+
   function save() {
     if (!canSave) return;
     onsave(current(), auto);
@@ -236,197 +288,257 @@
   >
     <h2 id="settings-title">設定</h2>
 
+    <div class="tabs" role="tablist" aria-label="設定の分類">
+      {#each TABS as t (t.id)}
+        <button
+          id="settings-tab-{t.id}"
+          class="tab"
+          class:active={tab === t.id}
+          role="tab"
+          aria-selected={tab === t.id}
+          aria-controls="settings-panel-{t.id}"
+          tabindex={tab === t.id ? 0 : -1}
+          onclick={() => showTab(t.id)}
+          onkeydown={onTabKeydown}
+        >
+          {t.label}{#if changedTabs.includes(t.id)}<span
+              class="dot"
+              role="img"
+              aria-label="変更あり"
+              title="保存していない変更があります"
+            ></span>{/if}
+        </button>
+      {/each}
+    </div>
+
     <!-- 項目が増えてもボタンが隠れないよう、スクロールするのはこの中だけにする -->
-    <div class="body">
-      <div class="row">
-        <span class="label">作業ディレクトリ</span>
-        <div class="pick">
-          <input class="field mono" bind:value={workRoot} placeholder="C:\work" />
-          <button class="btn" onclick={() => pick('work')}>選択…</button>
+    <div class="body" bind:this={bodyEl}>
+      <div
+        id="settings-panel-storage"
+        role="tabpanel"
+        aria-labelledby="settings-tab-storage"
+        hidden={tab !== 'storage'}
+      >
+        <div class="row">
+          <span class="label">作業ディレクトリ</span>
+          <div class="pick">
+            <input class="field mono" bind:value={workRoot} placeholder="C:\work" />
+            <button class="btn" onclick={() => pick('work')}>選択…</button>
+          </div>
         </div>
-      </div>
-      <div class="row">
-        <span class="label">アーカイブ先</span>
-        <div class="pick">
-          <input class="field mono" bind:value={archiveRoot} placeholder="C:\work\archive" />
-          <button class="btn" onclick={() => pick('archive')}>選択…</button>
+        <div class="row">
+          <span class="label">アーカイブ先</span>
+          <div class="pick">
+            <input class="field mono" bind:value={archiveRoot} placeholder="C:\work\archive" />
+            <button class="btn" onclick={() => pick('archive')}>選択…</button>
+          </div>
         </div>
-      </div>
-      <div class="row">
-        <span class="label">ディープアーカイブ先（任意）</span>
-        <div class="pick">
-          <input class="field mono" bind:value={deepRoot} placeholder="C:\work\deep_archive" />
-          <button class="btn" onclick={() => pick('deep')}>選択…</button>
-        </div>
-        <p class="hint">
-          古い完了タスクの退避先。ここはスキャン・検索の対象外になります（コールドストレージ）。
-          指定すると、完了したタスクを1件ずつ退避できるようになります
-        </p>
-      </div>
-      <div class="row">
-        <span class="label">ディープアーカイブへ移す目安</span>
-        <div class="pick months">
-          <span>完了から</span>
-          <input class="field days" type="number" min="1" bind:value={deepMonths} />
-          <span>か月で整理対象にする</span>
-        </div>
-      </div>
-      <div class="row">
-        <span class="label">期限の書き出し先（任意）</span>
-        <div class="pick">
-          <input class="field mono" bind:value={exportMd} placeholder="C:\Vault\Fubako の期限.md" />
-          <button class="btn" onclick={pickExport}>選択…</button>
-        </div>
-        <p class="hint">
-          期限つきで終わっていない作業を、Obsidian の Tasks プラグインの書き方で1つの md に書き出します。
-          Vault の中に置くと、Tasks の一覧や、ノートから期限を拾う道具に Fubako の期限が並びます。書き出しは一方通行で、
-          md を直しても Fubako には戻りません。Fubako が書いたファイルだけを上書きするので、
-          今あるノートは指定できません
-        </p>
-        <label class="auto">
-          <input type="checkbox" bind:checked={exportOnHold} />
-          保留中の作業も書き出す
-        </label>
-      </div>
-      <div class="row">
-        <span class="label">ほかのアプリからのリンク</span>
-        <label class="auto">
-          <input type="checkbox" bind:checked={acceptLinks} />
-          fubako:// のリンクを受け付ける
-        </label>
-        <p class="hint">
-          オンにすると、ほかのアプリやノートのリンクから、作業を選んで開いたり、検索欄に言葉を入れたりできます。
-          リンクでできるのは表示を変えることだけです。使わないならオフのままにしてください（オフの間はリンクの登録を消し、届いたリンクも受け取りません）
-        </p>
-      </div>
-      <div class="row">
-        <span class="label">呼び出しホットキー</span>
-        <div class="hk-row">
-          <button
-            class="field hk"
-            class:recording
-            onclick={startRecording}
-            onkeydown={onHotkeyKeydown}
-          >
-            {#if recording}
-              <span class="hk-prompt">キーを押してください…</span>
-            {:else if hotkey}
-              <span class="hk-keys">{formatAccel(hotkey)}</span>
-            {:else}
-              <span class="hk-prompt">未設定</span>
-            {/if}
-          </button>
-          <button class="btn" onclick={clearHotkey} disabled={!hotkey && !recording}>クリア</button>
-        </div>
-        <p class="hint">
-          {#if recording}
-            {#if rejected}
-              そのキーは使えません。Ctrl・Alt・Shift のいずれかと文字キーを組み合わせてください
-            {:else}
-              Esc で取り消し
-            {/if}
-          {:else}
-            枠をクリックしてから使いたいキーを押します。修飾キーとの組み合わせが必要です
-          {/if}
-        </p>
-      </div>
-      <div class="row">
-        <span class="label">外観</span>
-        <div class="seg" role="radiogroup" aria-label="外観">
-          {#each [['auto', '自動'], ['light', 'ライト'], ['dark', 'ダーク']] as [value, label] (value)}
-            <button
-              class="seg-btn"
-              class:active={theme === value}
-              onclick={() => {
-                theme = value as Theme;
-                onpreviewtheme(theme);
-              }}>{label}</button
-            >
-          {/each}
-        </div>
-        <p class="hint">自動は Windows の設定に従います</p>
-      </div>
-      <div class="row">
-        <span class="label">放置とみなす日数</span>
-        <input class="field days" type="number" min="1" bind:value={staleDays} />
-      </div>
-      <div class="row">
-        <span class="label">新規作成テンプレート</span>
-        <textarea
-          class="field mono"
-          rows="3"
-          bind:value={templatesText}
-          placeholder={'メモ.md\n資料/'}
-        ></textarea>
-        <p class="hint">1行1項目。末尾が / ならフォルダを作成</p>
-      </div>
-      <div class="row">
-        <span class="label">接頭辞</span>
-        <textarea
-          class="field mono"
-          rows="3"
-          bind:value={prefixesText}
-          placeholder={'障害\n【調査】'}
-        ></textarea>
-        <p class="hint">
-          1行1つ。新規作成で選ぶと、日付の後ろ、作業名の前に入ります。
-          文字で終わるものには、区切りの _ を自動で挟みます
-        </p>
-      </div>
-      <div class="row">
-        <span class="label">よく使う場所</span>
-        <div class="pick">
-          <textarea
-            class="field mono"
-            rows="3"
-            bind:value={placesText}
-            placeholder={'C:\\work\\一時置き\n\\\\server\\共有'}
-          ></textarea>
-          <button class="btn" onclick={addPlace}>追加…</button>
-        </div>
-        <p class="hint">
-          1行1つ。共有フォルダのパスは貼り付けても構いません。
-          作業ディレクトリとアーカイブは設定しなくても一覧に出ます
-        </p>
-      </div>
-      <div class="row">
-        <span class="label">絞り込み</span>
-        <div class="pick">
-          <textarea
-            class="field mono"
-            rows="3"
-            bind:value={filtersText}
-            placeholder={'調査だけ = #調査 -保留\n今週の発表 = #発表'}
-          ></textarea>
-        </div>
-        <p class="hint">
-          1行1つ、「名前 = 検索語」。トップバーの漏斗から選べます
-          <button class="syntax-toggle" onclick={() => (showSyntax = !showSyntax)} aria-expanded={showSyntax}>
-            書き方{showSyntax ? ' ▲' : ' ▼'}
-          </button>
-        </p>
-        {#if showSyntax}
-          <table class="syntax">
-            <tbody>
-              <tr><td class="mono">#調査</td><td>タグ「調査」が付いたもの</td></tr>
-              <tr><td class="mono">ライブラリ</td><td>その語を名前・補足・ファイル名などに含むもの</td></tr>
-              <tr><td class="mono">-test</td><td>その語を含むものを除く</td></tr>
-              <tr><td class="mono">-保留</td><td>保留中のものを除く</td></tr>
-            </tbody>
-          </table>
+        <div class="row">
+          <span class="label">ディープアーカイブ先（任意）</span>
+          <div class="pick">
+            <input class="field mono" bind:value={deepRoot} placeholder="C:\work\deep_archive" />
+            <button class="btn" onclick={() => pick('deep')}>選択…</button>
+          </div>
           <p class="hint">
-            空白で区切ると全部を満たすものだけが残ります。例: <span class="mono">調査だけ = #調査 -保留</span>
+            古い完了タスクの退避先。ここはスキャン・検索の対象外になります（コールドストレージ）。
+            指定すると、完了したタスクを1件ずつ退避できるようになります
           </p>
-        {/if}
+        </div>
+        <div class="row">
+          <span class="label">ディープアーカイブへ移す目安</span>
+          <div class="pick months">
+            <span>完了から</span>
+            <input class="field days" type="number" min="1" bind:value={deepMonths} />
+            <span>か月で整理対象にする</span>
+          </div>
+        </div>
       </div>
-      <label class="auto">
-        <input type="checkbox" bind:checked={auto} />
-        Windows サインイン時に起動する（トレイに常駐）
-      </label>
+      <div
+        id="settings-panel-create"
+        role="tabpanel"
+        aria-labelledby="settings-tab-create"
+        hidden={tab !== 'create'}
+      >
+        <div class="row">
+          <span class="label">新規作成テンプレート</span>
+          <textarea
+            class="field mono"
+            rows="3"
+            bind:value={templatesText}
+            placeholder={'メモ.md\n資料/'}
+          ></textarea>
+          <p class="hint">1行1項目。末尾が / ならフォルダを作成</p>
+        </div>
+        <div class="row">
+          <span class="label">接頭辞</span>
+          <textarea
+            class="field mono"
+            rows="3"
+            bind:value={prefixesText}
+            placeholder={'障害\n【調査】'}
+          ></textarea>
+          <p class="hint">
+            1行1つ。新規作成で選ぶと、日付の後ろ、作業名の前に入ります。
+            文字で終わるものには、区切りの _ を自動で挟みます
+          </p>
+        </div>
+      </div>
+      <div
+        id="settings-panel-view"
+        role="tabpanel"
+        aria-labelledby="settings-tab-view"
+        hidden={tab !== 'view'}
+      >
+        <div class="row">
+          <span class="label">外観</span>
+          <div class="seg" role="radiogroup" aria-label="外観">
+            {#each [['auto', '自動'], ['light', 'ライト'], ['dark', 'ダーク']] as [value, label] (value)}
+              <button
+                class="seg-btn"
+                class:active={theme === value}
+                onclick={() => {
+                  theme = value as Theme;
+                  onpreviewtheme(theme);
+                }}>{label}</button
+              >
+            {/each}
+          </div>
+          <p class="hint">自動は Windows の設定に従います</p>
+        </div>
+        <div class="row">
+          <span class="label">放置とみなす日数</span>
+          <input class="field days" type="number" min="1" bind:value={staleDays} />
+        </div>
+        <div class="row">
+          <span class="label">絞り込み</span>
+          <div class="pick">
+            <textarea
+              class="field mono"
+              rows="3"
+              bind:value={filtersText}
+              placeholder={'調査だけ = #調査 -保留\n今週の発表 = #発表'}
+            ></textarea>
+          </div>
+          <p class="hint">
+            1行1つ、「名前 = 検索語」。トップバーの漏斗から選べます
+            <button class="syntax-toggle" onclick={() => (showSyntax = !showSyntax)} aria-expanded={showSyntax}>
+              書き方{showSyntax ? ' ▲' : ' ▼'}
+            </button>
+          </p>
+          {#if showSyntax}
+            <table class="syntax">
+              <tbody>
+                <tr><td class="mono">#調査</td><td>タグ「調査」が付いたもの</td></tr>
+                <tr><td class="mono">ライブラリ</td><td>その語を名前・補足・ファイル名などに含むもの</td></tr>
+                <tr><td class="mono">-test</td><td>その語を含むものを除く</td></tr>
+                <tr><td class="mono">-保留</td><td>保留中のものを除く</td></tr>
+              </tbody>
+            </table>
+            <p class="hint">
+              空白で区切ると全部を満たすものだけが残ります。例: <span class="mono">調査だけ = #調査 -保留</span>
+            </p>
+          {/if}
+        </div>
+        <div class="row">
+          <span class="label">よく使う場所</span>
+          <div class="pick">
+            <textarea
+              class="field mono"
+              rows="3"
+              bind:value={placesText}
+              placeholder={'C:\\work\\一時置き\n\\\\server\\共有'}
+            ></textarea>
+            <button class="btn" onclick={addPlace}>追加…</button>
+          </div>
+          <p class="hint">
+            1行1つ。共有フォルダのパスは貼り付けても構いません。
+            作業ディレクトリとアーカイブは設定しなくても一覧に出ます
+          </p>
+        </div>
+      </div>
+      <div
+        id="settings-panel-startup"
+        role="tabpanel"
+        aria-labelledby="settings-tab-startup"
+        hidden={tab !== 'startup'}
+      >
+        <div class="row">
+          <span class="label">呼び出しホットキー</span>
+          <div class="hk-row">
+            <button
+              class="field hk"
+              class:recording
+              onclick={startRecording}
+              onkeydown={onHotkeyKeydown}
+            >
+              {#if recording}
+                <span class="hk-prompt">キーを押してください…</span>
+              {:else if hotkey}
+                <span class="hk-keys">{formatAccel(hotkey)}</span>
+              {:else}
+                <span class="hk-prompt">未設定</span>
+              {/if}
+            </button>
+            <button class="btn" onclick={clearHotkey} disabled={!hotkey && !recording}>クリア</button>
+          </div>
+          <p class="hint">
+            {#if recording}
+              {#if rejected}
+                そのキーは使えません。Ctrl・Alt・Shift のいずれかと文字キーを組み合わせてください
+              {:else}
+                Esc で取り消し
+              {/if}
+            {:else}
+              枠をクリックしてから使いたいキーを押します。修飾キーとの組み合わせが必要です
+            {/if}
+          </p>
+        </div>
+        <label class="auto">
+          <input type="checkbox" bind:checked={auto} />
+          Windows サインイン時に起動する（トレイに常駐）
+        </label>
+      </div>
+      <div
+        id="settings-panel-links"
+        role="tabpanel"
+        aria-labelledby="settings-tab-links"
+        hidden={tab !== 'links'}
+      >
+        <div class="row">
+          <span class="label">期限の書き出し先（任意）</span>
+          <div class="pick">
+            <input class="field mono" bind:value={exportMd} placeholder="C:\Vault\Fubako の期限.md" />
+            <button class="btn" onclick={pickExport}>選択…</button>
+          </div>
+          <p class="hint">
+            期限つきで終わっていない作業を、Obsidian の Tasks プラグインの書き方で1つの md に書き出します。
+            Vault の中に置くと、Tasks の一覧や、ノートから期限を拾う道具に Fubako の期限が並びます。書き出しは一方通行で、
+            md を直しても Fubako には戻りません。Fubako が書いたファイルだけを上書きするので、
+            今あるノートは指定できません
+          </p>
+          <label class="auto">
+            <input type="checkbox" bind:checked={exportOnHold} />
+            保留中の作業も書き出す
+          </label>
+        </div>
+        <div class="row">
+          <span class="label">ほかのアプリからのリンク</span>
+          <label class="auto">
+            <input type="checkbox" bind:checked={acceptLinks} />
+            fubako:// のリンクを受け付ける
+          </label>
+          <p class="hint">
+            オンにすると、ほかのアプリやノートのリンクから、作業を選んで開いたり、検索欄に言葉を入れたりできます。
+            リンクでできるのは表示を変えることだけです。使わないならオフのままにしてください（オフの間はリンクの登録を消し、届いたリンクも受け取りません）
+          </p>
+        </div>
+      </div>
     </div>
 
     <div class="buttons">
-      {#if dirty}
+      {#if !canSave}
+        <span class="unsaved" role="status">作業ディレクトリとアーカイブ先を指定すると保存できます</span>
+      {:else if dirty}
         <span class="unsaved" role="status">保存していない変更があります</span>
       {/if}
       <button class="btn" onclick={onclose}>キャンセル</button>
@@ -448,7 +560,8 @@
   }
   .modal {
     width: 520px;
-    max-height: 84vh;
+    /* タブを替えても保存ボタンの位置が動かないよう、高さを中身に合わせない */
+    height: min(84vh, 620px);
     display: flex;
     flex-direction: column;
     background: var(--surface);
@@ -466,10 +579,43 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 0 22px 4px;
+    padding: 14px 22px 4px;
+  }
+  .tabs {
+    display: flex;
+    gap: 4px;
+    padding: 0 22px;
+    border-bottom: 1px solid var(--line);
+  }
+  .tab {
+    position: relative;
+    margin-bottom: -1px;
+    padding: 6px 12px 8px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--ink-2);
+    font-size: 12.5px;
+  }
+  .tab:hover {
+    color: var(--ink);
+  }
+  .tab.active {
+    border-bottom-color: var(--manila);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .dot {
+    position: absolute;
+    top: 6px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--manila);
   }
   h2 {
-    margin: 0 0 14px;
+    margin: 0 0 8px;
     font-size: 15px;
   }
   .row {

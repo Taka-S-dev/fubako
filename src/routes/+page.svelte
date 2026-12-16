@@ -10,7 +10,7 @@
   import { SEPARATOR, wantsNativeMenu, type MenuItem, type OpenMenu } from '$lib/menu';
   import { linkLabel } from '$lib/links';
   import { parseLastView } from '$lib/lastView';
-  import type { AppConfig, CalendarViewState, DeepArchiveListing, FolderEntry, FolderListing, ListViewState, MetaPatch, SavedFilter, Status, Task, TaskLink, Theme, ViewName } from '$lib/types';
+  import type { AppConfig, CalendarViewState, DeepArchiveListing, FolderEntry, FolderListing, ListViewState, MetaPatch, SavedFilter, SettingsTab, Status, Task, TaskLink, Theme, ViewName } from '$lib/types';
   import BoardView from '$lib/components/BoardView.svelte';
   import BulkBar from '$lib/components/BulkBar.svelte';
   import DeepDetail from '$lib/components/DeepDetail.svelte';
@@ -74,6 +74,11 @@
   let listing = $state<FolderListing>(emptyListing);
   let showCreate = $state(false);
   let showSettings = $state(false);
+  let settingsTab = $state<SettingsTab>('storage');
+  function openSettings(tab: SettingsTab = 'storage') {
+    settingsTab = tab;
+    showSettings = true;
+  }
   let autostart = $state(false);
   let toasts = $state<{ id: number; msg: string; kind: 'info' | 'error' }[]>([]);
   let topBar: ReturnType<typeof TopBar> | undefined = $state();
@@ -706,7 +711,7 @@
     if (q && !saved.some((f) => f.query === q)) {
       items.push({ label: `いまの検索「${q}」を保存`, action: () => saveFilter(q) });
     }
-    items.push({ label: '絞り込みを編集…', action: () => (showSettings = true) });
+    items.push({ label: '絞り込みを編集…', action: () => openSettings('view') });
     openMenu(e, items);
   }
 
@@ -1097,7 +1102,7 @@
       deepAvailable={!!config?.deep_archive_root && (view === 'board' || view === 'list')}
       deepShown={deepOpen}
       ondeep={searchDeep}
-      onsettings={() => (showSettings = true)}
+      onsettings={() => openSettings()}
       ontogglepin={togglePinned}
     />
 
@@ -1249,6 +1254,7 @@
   <SettingsModal
     {config}
     {autostart}
+    opentab={settingsTab}
     onsave={handleSaveSettings}
     onpreviewtheme={(t) => (themePreview = t)}
     onclose={() => {

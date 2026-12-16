@@ -87,6 +87,9 @@ export interface MetaPatch {
 /** 画面の地の明暗。auto は OS の設定に従う */
 export type Theme = 'auto' | 'light' | 'dark';
 
+/** 設定の画面のタブ */
+export type SettingsTab = 'storage' | 'create' | 'view' | 'startup' | 'links';
+
 export type ViewName = 'board' | 'list' | 'cal' | 'dash';
 
 export interface FolderEntry {
