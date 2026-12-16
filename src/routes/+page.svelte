@@ -9,6 +9,7 @@
   import { collectTags, filterTasks, hasTerms, matchHint, parseTerms } from '$lib/search';
   import { SEPARATOR, wantsNativeMenu, type MenuItem, type OpenMenu } from '$lib/menu';
   import { linkLabel } from '$lib/links';
+  import { parseLastView } from '$lib/lastView';
   import type { AppConfig, CalendarViewState, DeepArchiveListing, FolderEntry, FolderListing, ListViewState, MetaPatch, SavedFilter, Status, Task, TaskLink, Theme, ViewName } from '$lib/types';
   import BoardView from '$lib/components/BoardView.svelte';
   import BulkBar from '$lib/components/BulkBar.svelte';
@@ -27,13 +28,33 @@
 
   let config = $state<AppConfig | null>(null);
   let tasks = $state<Task[]>([]);
-  let view = $state<ViewName>('board');
+
+  // 前回の表示で始める。詳細の幅と同じく端末ごとの好みなので、WebView の保存領域に置く
+  const VIEW_KEY = 'fubako.lastView';
+  function loadLastView() {
+    try {
+      return parseLastView(localStorage.getItem(VIEW_KEY));
+    } catch {
+      return parseLastView(null);
+    }
+  }
+  const lastView = loadLastView();
+  let view = $state<ViewName>(lastView.view);
 
   // ビューは切り替えのたびに作り直されるため、表示条件はここで保持する
   const listState = $state<ListViewState>({
     statusFilter: 'all',
-    sortKey: 'activity',
-    sortAsc: false,
+    sortKey: lastView.sortKey,
+    sortAsc: lastView.sortAsc,
+  });
+  $effect(() => {
+    const { sortKey, sortAsc } = listState;
+    const json = JSON.stringify({ view, sortKey, sortAsc });
+    try {
+      localStorage.setItem(VIEW_KEY, json);
+    } catch {
+      // 保存できなくても、次の起動が既定の表示になるだけ
+    }
   });
   const calState = $state<CalendarViewState>({
     year: new Date().getFullYear(),
