@@ -883,6 +883,13 @@
   function selectCardElement(el: HTMLElement | undefined) {
     if (!el) return;
     selectedPath = el.dataset.task ?? null;
+    // フォーカスも連れていく。前に押したボタンに残すと、続く Enter がそちらに効く。
+    // 検索欄からたどっているときは、続けて打てるように残す
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.dataset.search === undefined) {
+      active.blur();
+      el.focus({ preventScroll: true });
+    }
     el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
@@ -920,6 +927,15 @@
     selectCardElement(cards[Math.max(0, Math.min(cards.length - 1, row + dy))]);
   }
 
+  /** フォーカス中のボタンなどが Enter を使うか。選択中の作業を指すもの（カードや予定）だけは「開く」に使う */
+  function ownsEnter(target: EventTarget | null): boolean {
+    const control =
+      target instanceof Element
+        ? target.closest<HTMLElement>('button, a[href], select, summary, [role="button"]')
+        : null;
+    return !!control && (control.dataset.task ?? control.dataset.opens) !== selectedPath;
+  }
+
   function onKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       if (showCreate) showCreate = false;
@@ -945,7 +961,7 @@
         moveSelection(0, e.key === 'ArrowDown' ? 1 : -1);
         return;
       }
-      if (e.key === 'Enter' && selected) {
+      if (e.key === 'Enter' && selected && !ownsEnter(e.target)) {
         e.preventDefault();
         handleOpen(selected);
         return;

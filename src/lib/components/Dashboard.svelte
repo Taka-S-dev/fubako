@@ -142,7 +142,7 @@
         <ul>
           {#each dueList as t (t.path)}
             <li>
-              <button class="item" onclick={() => onselect(t)}>
+              <button class="item" data-opens={t.path} onclick={() => onselect(t)}>
                 <span class="item-name">{t.name}</span>
                 <span class="item-meta mono" class:danger={(t.due ?? '') < today}>
                   {t.due?.replaceAll('-', '/').slice(5)}
@@ -181,7 +181,7 @@
         <ul>
           {#each staleList as t (t.path)}
             <li>
-              <button class="item" onclick={() => onselect(t)}>
+              <button class="item" data-opens={t.path} onclick={() => onselect(t)}>
                 <span class="item-name">{t.name}</span>
                 <span class="item-meta">
                   {daysSince(t.last_activity)}日 ({relativeDays(t.last_activity)})

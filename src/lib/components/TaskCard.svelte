@@ -158,6 +158,13 @@
   .card.marked::before {
     border-color: var(--manila-strong);
   }
+  /* 矢印キーで選ぶと、フォーカスも選んだカードへ移る。そこに青いフォーカスの枠まで
+     重ねると、ボードで青いのはそこだけになって浮く。選択の枠を太くして兼ねる。
+     選んでいないカードへ Tab で来たときは、既定の青い枠で居場所を示す */
+  .card.selected:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 1px var(--ink), var(--shadow-lift);
+  }
   .card.selected::before {
     border-color: var(--ink);
     border-bottom: none;

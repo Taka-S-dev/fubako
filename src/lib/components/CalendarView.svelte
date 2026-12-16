@@ -147,6 +147,7 @@
           {#each open ? entries : entries.slice(0, MAX_CHIPS) as e (e.task.path + e.kind)}
             <button
               class="chip {e.kind}"
+              data-opens={e.task.path}
               class:selected={e.task.path === selectedPath}
               class:overdue={e.kind === 'due' && cell.key < todayKey}
               title="{kindLabel[e.kind]}: {e.task.name}"
