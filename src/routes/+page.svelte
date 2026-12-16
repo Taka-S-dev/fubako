@@ -247,9 +247,31 @@
     return map;
   });
 
-  async function refresh() {
+  let detail: ReturnType<typeof DetailPanel> | undefined = $state();
+
+  /**
+   * 詳細パネルの書きかけを保存し終えてから、フォルダを動かす。
+   * 動かしたあとでは、元の場所へ保存できない
+   */
+  async function draftsSaved(): Promise<boolean> {
+    if (!detail || (await detail.flush())) return true;
+    toast('書きかけの変更が保存できていないため、中止しました。詳細パネルを確かめてください', 'error');
+    return false;
+  }
+
+  /** 最後に頼んだ読み直し。重なったときは、古い一覧で新しい一覧を戻さないようこれだけを使う */
+  let latestRefresh: Promise<void> | undefined;
+  let refreshSeq = 0;
+  function refresh(): Promise<void> {
+    latestRefresh = loadTasks(++refreshSeq);
+    return latestRefresh;
+  }
+
+  async function loadTasks(seq: number): Promise<void> {
     try {
-      tasks = await api.listTasks();
+      const next = await api.listTasks();
+      if (seq !== refreshSeq) return latestRefresh;
+      tasks = next;
       if (selectedPath && !tasks.some((t) => t.path === selectedPath)) {
         selectedPath = null;
       }
@@ -469,6 +491,7 @@
       return;
     }
     if (task.status === status) return;
+    if (!(await draftsSaved())) return;
     try {
       if (status === 'done') {
         const newPath = await api.completeTask(task.path);
@@ -501,6 +524,7 @@
   }
 
   async function handleComplete(task: Task) {
+    if (!(await draftsSaved())) return;
     try {
       const newPath = await api.completeTask(task.path);
       selectedPath = newPath;
@@ -512,6 +536,7 @@
   }
 
   async function handleReopen(task: Task) {
+    if (!(await draftsSaved())) return;
     try {
       const newPath = await api.reopenTask(task.path);
       selectedPath = newPath;
@@ -530,6 +555,7 @@
    */
   async function runBulk(clause: string, targets: Task[], fn: (t: Task) => Promise<unknown>) {
     if (targets.length === 0) return;
+    if (!(await draftsSaved())) return;
     let done = 0;
     const failed: Task[] = [];
     let firstError = '';
@@ -616,15 +642,22 @@
   }
 
   /** 保存できたら新しい指紋を返す。詳細パネルはそれを次の保存の基準にする */
-  async function handleSaveMeta(task: Task, patch: MetaPatch): Promise<string | null> {
+  async function handleSaveMeta(
+    task: Task,
+    patch: MetaPatch,
+    quiet = false
+  ): Promise<string | null> {
     try {
       const rev = await api.setTaskMeta(task.path, patch);
-      await refresh();
+      // 読み直しは待たない。先に指紋を返さないと、パネルが自分の保存を
+      // ほかでの書き換えと取り違える
+      refresh();
       return rev;
     } catch (e) {
       // ぶつかったときは最新を読み込む。詳細パネルは書きかけの欄を残して取り直す
       if (isConflict(e)) await refresh();
-      toast(saveErrorText(e), 'error');
+      // 自動の保存がぶつかったときは、パネルが取り直して続きを引き受ける
+      if (!(quiet && isConflict(e))) toast(saveErrorText(e), 'error');
       return null;
     }
   }
@@ -994,6 +1027,7 @@
   }
 
   async function handleRename(task: Task, name: string) {
+    if (!(await draftsSaved())) return;
     try {
       const newPath = await api.renameTask(task.path, name);
       selectedPath = newPath;
@@ -1008,7 +1042,7 @@
       `「${task.name}」をディープアーカイブへ移動します。\n移動後はアプリの表示・検索対象から外れます（フォルダをこのウィンドウにドロップすれば、作業として戻せます）。`,
       { title: 'ディープアーカイブ', kind: 'warning', okLabel: '移動する', cancelLabel: 'キャンセル' }
     );
-    if (!ok) return;
+    if (!ok || !(await draftsSaved())) return;
     try {
       await api.deepArchiveTask(task.path);
       await refresh();
@@ -1024,7 +1058,7 @@
       `${candidates.length} 件の完了タスクをディープアーカイブへ移動します。\n移動後はアプリの表示・検索対象から外れます（フォルダをこのウィンドウにドロップすれば、作業として戻せます）。`,
       { title: 'アーカイブ整理', kind: 'warning', okLabel: '移動する', cancelLabel: 'キャンセル' }
     );
-    if (!ok) return;
+    if (!ok || !(await draftsSaved())) return;
     let moved = 0;
     for (const t of candidates) {
       try {
@@ -1209,6 +1243,7 @@
       {/if}
       {#if selected}
         <DetailPanel
+          bind:this={detail}
           task={selected}
           {listing}
           alltags={allTags}

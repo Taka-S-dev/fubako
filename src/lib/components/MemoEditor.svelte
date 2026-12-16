@@ -6,6 +6,7 @@
     wrap = $bindable(),
     title,
     dirty,
+    notice,
     onsave,
     onclose,
   }: {
@@ -16,6 +17,8 @@
     title: string;
     /** 保存していない変更がある */
     dirty: boolean;
+    /** ほかでの変更とぶつかっているときの知らせ。無ければ空 */
+    notice: string;
     onsave: () => void;
     onclose: () => void;
   } = $props();
@@ -38,7 +41,7 @@
 </script>
 
 <!-- 補足を広い画面で書くための重ね窓。編集しているのはパネルの補足と同じ値で、
-     閉じても消えない（保存していなければ、パネルに「変更を保存」が残る） -->
+     閉じても消えない（閉じたときにも保存する） -->
 <!-- Esc と Ctrl+S をこの重ね窓の中だけで受けるため、ダイアログ自体でキー入力を拾う。
      Svelte はダイアログを操作できない要素とみなすので、この 1 つだけ外す -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -50,7 +53,7 @@
         <input type="checkbox" bind:checked={wrap} />
         折り返す
       </label>
-      <span class="status">{dirty ? '未保存' : '保存済み'}</span>
+      <span class="status" class:warn={notice}>{notice || (dirty ? '未保存' : '保存済み')}</span>
       <button class="btn primary" onclick={onsave} disabled={!dirty}>保存 <span class="key">Ctrl+S</span></button>
       <button class="btn" onclick={onclose}>閉じる <span class="key">Esc</span></button>
     </header>
@@ -116,6 +119,9 @@
   .status {
     color: var(--ink-3);
     font-size: 11.5px;
+  }
+  .status.warn {
+    color: var(--red);
   }
   .key {
     margin-left: 4px;

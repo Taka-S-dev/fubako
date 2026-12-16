@@ -1,4 +1,16 @@
+<script module lang="ts">
+  import type { DraftFields } from '$lib/drafts';
+
+  /**
+   * 保存できないまま離れた書きかけ。パネルを閉じても捨てず、同じ作業を開いたときに戻す。
+   * フォルダ名が変わっても追えるよう、あれば id で引く
+   */
+  const leftDrafts = new Map<string, { fields: DraftFields; base: DraftFields; notice: string }>();
+</script>
+
 <script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
+  import { changedFields, dueSettled, mergeDrafts } from '$lib/drafts';
   import MemoEditor from './MemoEditor.svelte';
   import type {
     ChecklistItem,
@@ -46,15 +58,14 @@
     oncomplete: (t: Task) => void;
     onreopen: (t: Task) => void;
     onrename: (t: Task, name: string) => void;
-    /** 保存できたら新しい指紋を返す。できなければ null */
-    onsave: (t: Task, patch: MetaPatch) => Promise<string | null>;
+    /** 保存できたら新しい指紋を返す。できなければ null。quiet なら、ぶつかったことを知らせない */
+    onsave: (t: Task, patch: MetaPatch, quiet?: boolean) => Promise<string | null>;
     onopenentry: (t: Task, entry: FolderEntry) => void;
     onopenlink: (url: string) => void;
     onlinkcontext: (e: MouseEvent, link: TaskLink) => void;
     onentrycontext: (e: MouseEvent, t: Task, entry: FolderEntry) => void;
   } = $props();
 
-  let currentPath = $state('');
   let status = $state<Status>('doing');
   let tags = $state<string[]>([]);
   let due = $state('');
@@ -91,88 +102,132 @@
   });
 
   /**
-   * 最後に読んだ、または自分で保存した .todo.json の指紋。保存のときに渡して、
-   * その間のほかでの書き換えを見分ける。表示には使わないので反応させない
+   * 開いている作業と、最後に読んだ・自分で保存した .todo.json の指紋（rev）。
+   * 保存のときに渡して、その間のほかでの書き換えを見分ける。
+   * 作業ごとに別のものを持つので、保存を待つ間に別の作業へ移っても取り違えない。
+   * seen は一覧から受け取った最後の指紋。保存直後に残っている古い一覧を、
+   * ほかでの書き換えと見誤らないために使う
    */
-  let knownRev = '';
-  /** 保存ボタンで確定する欄の、最後に読んだ値。手元で直したかどうかの基準にする */
-  let synced = { status: 'doing' as Status, due: '', memo: '' };
+  interface Session {
+    task: Task;
+    rev: string;
+    seen: string;
+  }
+  let session: Session | null = null;
+  /** 自動で保存する欄の、最後に読んだ・保存した値。手元で直したかどうかの基準にする */
+  let synced = $state.raw<DraftFields>({ status: 'doing', due: '', memo: '' });
   /** 保存は1件ずつ順に送る。前の保存が返した指紋で次を比べるため */
   let saving: Promise<void> = Promise.resolve();
-  /** ほかで書き換えられたが、手元の書きかけを残した欄の知らせ */
+  let inflight = $state(0);
+  /** 直前の保存に失敗した。押し直せるように保存ボタンを出す */
+  let saveFailed = $state(false);
+  /** ほかで書き換えられたが、手元の書きかけを残した欄の知らせ。出ている間は自動で保存しない */
   let keptNotice = $state('');
 
-  function syncDrafts() {
-    synced = { status: task.status, due: task.due ?? '', memo: task.memo };
+  /** 打つ手が止まってから保存するまでの時間 */
+  const AUTOSAVE_MS = 800;
+
+  const draftKey = (t: Task) => t.id || t.path;
+  const fieldsOf = (t: Task): DraftFields => ({ status: t.status, due: t.due ?? '', memo: t.memo });
+  const localFields = (): DraftFields => ({ status, due, memo });
+  const isDirty = () => Object.keys(changedFields(localFields(), synced)).length > 0;
+
+  /** 手元の書きかけを残しつつ、ファイルの値を取り込む */
+  function takeFields(local: DraftFields, base: DraftFields, t: Task) {
+    const remote = fieldsOf(t);
+    const { fields, kept } = mergeDrafts(local, base, remote);
+    ({ status, due, memo } = fields);
+    synced = remote;
+    if (kept.length) {
+      keptNotice = `ほかで書き換えられました。${kept.join('・')}は手元の書きかけを残しています。保存すると上書きします`;
+    }
   }
 
   /**
    * 開いている作業がほかで書き換えられたときに、手元の値を取り直す。
    * 取り直さないと、次の保存が古い値で書き戻して、ほかでの変更を黙って消す
    */
-  function adoptOutsideChange() {
-    knownRev = task.meta_rev;
+  function adoptOutsideChange(s: Session) {
+    const t = s.task;
+    s.rev = t.meta_rev;
+    saveFailed = false;
     // その場で保存する欄は書きかけを持たないので、そのまま取り直す
-    tags = [...task.tags];
-    if (JSON.stringify(checklist) !== JSON.stringify(task.checklist)) {
-      checklist = task.checklist.map((i) => ({ ...i }));
+    tags = [...t.tags];
+    if (JSON.stringify(checklist) !== JSON.stringify(t.checklist)) {
+      checklist = t.checklist.map((i) => ({ ...i }));
       // 並びが変わり得るので、行の番号で持っている編集は畳む
       editingItem = -1;
       busyRow = -1;
     }
-    if (JSON.stringify(links) !== JSON.stringify(task.links)) {
-      links = task.links.map((l) => ({ ...l }));
+    if (JSON.stringify(links) !== JSON.stringify(t.links)) {
+      links = t.links.map((l) => ({ ...l }));
       editingLink = -1;
       opening = -1;
     }
-    manualProgress = task.manual_progress;
-    progressMode = task.progress_mode;
-    onHold = task.on_hold_since !== null;
-
-    // 保存ボタンで確定する欄は、手元で直していなければ取り直し、直していれば残す。
-    // 両方で変わっていたら、保存すると上書きすることを知らせる
-    const kept: string[] = [];
-    if (status === synced.status) status = task.status;
-    else if (task.status !== synced.status) kept.push('状態');
-    if (due === synced.due) due = task.due ?? '';
-    else if ((task.due ?? '') !== synced.due) kept.push('期限');
-    if (memo === synced.memo) memo = task.memo;
-    else if (task.memo !== synced.memo) kept.push('補足');
-    syncDrafts();
-    if (kept.length) {
-      keptNotice = `ほかで書き換えられました。${kept.join('・')}は手元の書きかけを残しています。保存すると上書きします`;
-    }
+    manualProgress = t.manual_progress;
+    progressMode = t.progress_mode;
+    onHold = t.on_hold_since !== null;
+    takeFields(localFields(), synced, t);
   }
 
+  function enter(t: Task) {
+    session = { task: t, rev: t.meta_rev, seen: t.meta_rev };
+    saveFailed = false;
+    keptNotice = '';
+    const left = leftDrafts.get(draftKey(t));
+    leftDrafts.delete(draftKey(t));
+    takeFields(left?.fields ?? fieldsOf(t), left?.base ?? fieldsOf(t), t);
+    if (left?.notice && !keptNotice && isDirty()) keptNotice = left.notice;
+    tags = [...t.tags];
+    tagInput = '';
+    memoExpanded = false;
+    checklist = t.checklist.map((i) => ({ ...i }));
+    manualProgress = t.manual_progress;
+    progressMode = t.progress_mode;
+    onHold = t.on_hold_since !== null;
+    links = t.links.map((l) => ({ ...l }));
+    newLinkUrl = '';
+    editingLink = -1;
+    opening = -1;
+    busyRow = -1;
+    newItemText = '';
+    renaming = false;
+    editingItem = -1;
+  }
+
+  /** 作業から離れる前に書きかけを保存する。保存できるまでは控えを残す */
+  function leave() {
+    const s = session;
+    if (s && isDirty()) {
+      const key = draftKey(s.task);
+      const left = { fields: localFields(), base: synced, notice: keptNotice };
+      leftDrafts.set(key, left);
+      // ほかでの変更とぶつかっているものは、確かめずに上書きしない
+      if (!keptNotice) {
+        send(draftPatch()).then((ok) => {
+          if (ok && leftDrafts.get(key) === left) leftDrafts.delete(key);
+        });
+      }
+    }
+    session = null;
+  }
+  onDestroy(leave);
+
   $effect(() => {
-    if (task.path === currentPath) {
-      if (task.meta_rev !== knownRev) adoptOutsideChange();
-      return;
-    }
-    {
-      currentPath = task.path;
-      knownRev = task.meta_rev;
-      syncDrafts();
-      keptNotice = '';
-      status = task.status;
-      tags = [...task.tags];
-      tagInput = '';
-      due = task.due ?? '';
-      memo = task.memo;
-      memoExpanded = false;
-      checklist = task.checklist.map((i) => ({ ...i }));
-      manualProgress = task.manual_progress;
-      progressMode = task.progress_mode;
-      onHold = task.on_hold_since !== null;
-      links = task.links.map((l) => ({ ...l }));
-      newLinkUrl = '';
-      editingLink = -1;
-      opening = -1;
-      busyRow = -1;
-      newItemText = '';
-      renaming = false;
-      editingItem = -1;
-    }
+    const t = task;
+    const busy = inflight > 0;
+    untrack(() => {
+      if (!session || session.task.path !== t.path) {
+        leave();
+        enter(t);
+        return;
+      }
+      session.task = t;
+      // 保存の返事を待つ間は、届いた変化が自分の保存によるものか見分けられない
+      if (busy || t.meta_rev === session.seen) return;
+      session.seen = t.meta_rev;
+      if (t.meta_rev !== session.rev) adoptOutsideChange(session);
+    });
   });
 
   // 名前の編集はフォルダ名そのものを変更する（表示名は持たない）
@@ -200,10 +255,19 @@
     if (e.key === 'Escape') renaming = false;
   }
 
-  // タグはチップ操作のたびに保存するため、保存ボタンの対象には含めない
-  const dirty = $derived(
-    status !== task.status || (due || null) !== task.due || memo !== task.memo
-  );
+  const dirty = $derived(Object.keys(changedFields({ status, due, memo }, synced)).length > 0);
+
+  // 打つ手が止まったら保存する
+  $effect(() => {
+    const changed = changedFields({ status, due, memo }, synced);
+    if (Object.keys(changed).length === 0) {
+      keptNotice = '';
+      return;
+    }
+    if (keptNotice || !dueSettled(due)) return;
+    const timer = setTimeout(autosave, AUTOSAVE_MS);
+    return () => clearTimeout(timer);
+  });
 
   let tagInput = $state('');
   let tagFocused = $state(false);
@@ -292,30 +356,83 @@
     return rest.reduce((a, i) => a + (i.estimate_min ?? 0), 0);
   });
 
-  function save() {
-    // 押した時点の値で送る。並んで待つ間に別の作業へ移っても、その値を取り違えない
-    const target = task;
-    const patch = $state.snapshot({
-      status,
-      tags,
-      due: due || null,
-      memo,
-      checklist,
-      manualProgress,
-      progressMode,
-      onHold,
-      links,
-    });
-    saving = saving.then(async () => {
-      // 待つ間に別の作業へ移っていたら、この作業の指紋は手元に無いので比べずに書く
-      const same = currentPath === target.path;
-      const rev = await onsave(target, { ...patch, baseRev: same ? knownRev : undefined });
-      if (rev && currentPath === target.path) {
-        knownRev = rev;
-        synced = { status: patch.status, due: patch.due ?? '', memo: patch.memo };
-        keptNotice = '';
+  /** 今の作業へ保存を送る。保存できたら true */
+  function send(patch: MetaPatch, quiet = false): Promise<boolean> {
+    const s = session;
+    if (!s) return Promise.resolve(false);
+    const target = s.task;
+    inflight++;
+    const result = saving.then(async () => {
+      try {
+        const rev = await onsave(target, { ...patch, baseRev: s.rev }, quiet);
+        if (rev) s.rev = rev;
+        if (s === session) {
+          saveFailed = !rev;
+          if (rev) {
+            const { status: st, due: d, memo: m } = patch;
+            synced = {
+              status: st ?? synced.status,
+              due: d === undefined ? synced.due : (d ?? ''),
+              memo: m ?? synced.memo,
+            };
+          }
+        }
+        return rev !== null;
+      } finally {
+        inflight--;
       }
     });
+    saving = result.then(
+      () => {},
+      () => {}
+    );
+    return result;
+  }
+
+  /** その場で保存する欄の変更を送る */
+  function save() {
+    send(
+      $state.snapshot({
+        tags,
+        checklist,
+        manualProgress,
+        progressMode,
+        onHold,
+        links,
+        // ほかでの変更とぶつかっている書きかけは、ついでに上書きしない
+        ...(keptNotice ? {} : draftPatch()),
+      })
+    );
+  }
+
+  function draftPatch(): MetaPatch {
+    const changed = changedFields(localFields(), synced);
+    return 'due' in changed ? { ...changed, due: changed.due || null } : changed;
+  }
+
+  function autosave() {
+    if (keptNotice || !isDirty()) return;
+    send(draftPatch(), true);
+  }
+
+  /** 保存ボタン。知らせを読んだうえで押すので、ぶつかった欄も手元の値で上書きする */
+  function saveDrafts() {
+    if (!isDirty()) return;
+    keptNotice = '';
+    send(draftPatch());
+  }
+
+  function onDueBlur() {
+    // 年を打ちかけのまま離れたときは、元の期限に戻す
+    if (!dueSettled(due)) due = synced.due;
+    autosave();
+  }
+
+  /** フォルダを動かす前に親が呼ぶ。書きかけが残っていなければ true */
+  export async function flush(): Promise<boolean> {
+    autosave();
+    await saving;
+    return !isDirty();
   }
 
   function setMode(mode: ProgressMode) {
@@ -564,12 +681,18 @@
             <button
               class="seg-btn"
               class:active={status === 'backlog'}
-              onclick={() => (status = 'backlog')}>未着手</button
+              onclick={() => {
+                status = 'backlog';
+                autosave();
+              }}>未着手</button
             >
             <button
               class="seg-btn"
               class:active={status === 'doing'}
-              onclick={() => (status = 'doing')}>進行中</button
+              onclick={() => {
+                status = 'doing';
+                autosave();
+              }}>進行中</button
             >
           </div>
           <label class="hold" title="保留中は放置として印を付けません">
@@ -707,7 +830,7 @@
     </div>
     <div class="row">
       <span class="label">期限</span>
-      <input class="field" type="date" bind:value={due} />
+      <input class="field" type="date" bind:value={due} onblur={onDueBlur} />
     </div>
     <div class="row memo-row">
       <!-- 広げるボタンは「補足」の見出しの下に置き、どの欄のものか読めるようにする -->
@@ -748,6 +871,7 @@
         rows="4"
         wrap={memoWrap ? 'soft' : 'off'}
         bind:value={memo}
+        onblur={autosave}
         placeholder="作業名に書ききれない補足"
       ></textarea>
     </div>
@@ -757,14 +881,19 @@
         bind:wrap={memoWrap}
         title={task.name}
         {dirty}
-        onsave={save}
-        onclose={() => (memoExpanded = false)}
+        notice={keptNotice}
+        onsave={saveDrafts}
+        onclose={() => {
+          memoExpanded = false;
+          autosave();
+        }}
       />
     {/if}
-    {#if dirty}
+    <!-- 普段は自動で保存する。確かめが要るときと、失敗したときだけ出す -->
+    {#if dirty && (keptNotice || saveFailed)}
       <div class="save-row">
         {#if keptNotice}<p class="kept-notice">{keptNotice}</p>{/if}
-        <button class="btn primary" onclick={save}>変更を保存</button>
+        <button class="btn primary" onclick={saveDrafts}>変更を保存</button>
       </div>
     {/if}
   </section>
