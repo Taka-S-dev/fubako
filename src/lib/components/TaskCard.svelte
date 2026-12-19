@@ -88,6 +88,10 @@
     {#each task.tags.slice(0, 3) as tag (tag)}
       <span class="tag">{tag}</span>
     {/each}
+    <!-- 並べきれないぶんは数だけ出す。黙って省くと、付いていないように見える -->
+    {#if task.tags.length > 3}
+      <span class="tag more" title={task.tags.slice(3).join(', ')}>+{task.tags.length - 3}</span>
+    {/if}
   </div>
   <!-- 検索で当たった場所がカードに出ていないときだけ、その場所を伝える -->
   {#if hint}
@@ -281,6 +285,11 @@
     color: var(--ink-2);
     padding: 0 6px;
     border-radius: 4px;
+  }
+
+  .tag.more {
+    background: none;
+    color: var(--ink-3);
   }
 
   /* 手が動いていない作業は名前も弱める。名前が一番太く大きいので、

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ListSortKey, ListViewState, Status, Task } from '$lib/types';
-  import { fmtDate, fmtPrefix, isOverdue, relativeDays } from '$lib/format';
+  import { daysSince, fmtDate, fmtPrefix, isOverdue, relativeDays } from '$lib/format';
   import { matchHint } from '$lib/search';
   import type { DeepView } from '$lib/deep';
 
@@ -143,9 +143,12 @@
               {#if t.on_hold_since}<span class="hold-mini" title="保留中。放置の判定はされません"
                   >保留</span
                 >{/if}
-              {#if t.stale}<span class="stale-mini" title="放置">!</span>{/if}
+              {#if t.stale}<span
+                  class="stale-mini"
+                  title="この日数、フォルダに動きがありません">放置 {daysSince(t.last_activity)}日</span
+                >{/if}
             </td>
-            <td class="mono dim">{fmtPrefix(t.date_prefix) ?? '—'}</td>
+            <td>{#if t.date_prefix}<span class="mono dim">{fmtPrefix(t.date_prefix)}</span>{:else}<span class="none">—</span>{/if}</td>
             <td class="name-cell" title={t.path}>
               {t.name}
               {#if hints.get(t.path)}
@@ -160,17 +163,27 @@
                   <span class="mono dim">{t.progress}%</span>
                 </span>
               {:else}
-                <span class="dim">—</span>
+                <span class="none">—</span>
               {/if}
             </td>
-            <td class="mono" class:overdue={!t.archived && isOverdue(t.due)}>
-              {t.due ? t.due.replaceAll('-', '/').slice(5) : '—'}
+            <td>
+              {#if t.due}
+                <span class="mono" class:overdue={!t.archived && isOverdue(t.due)}>
+                  {t.due.replaceAll('-', '/').slice(5)}
+                </span>
+              {:else}
+                <span class="none">—</span>
+              {/if}
             </td>
             <td class="dim">
               {t.archived ? `完了 ${fmtDate(t.completed_at)}` : relativeDays(t.last_activity)}
             </td>
             <td>
               {#each t.tags.slice(0, 3) as tag (tag)}<span class="tag">{tag}</span>{/each}
+              <!-- 並べきれないぶんは数だけ出す。黙って省くと、付いていないように見える -->
+              {#if t.tags.length > 3}<span class="tag more" title={t.tags.slice(3).join(', ')}
+                  >+{t.tags.length - 3}</span
+                >{/if}
             </td>
           </tr>
         {:else}
@@ -309,8 +322,11 @@
   tbody tr:hover {
     background: var(--surface-2);
   }
-  tbody tr.selected {
-    background: var(--manila-soft);
+  /* 選択は色味の無い面で示す。マニラは一括操作の印に取っておく。
+     暗い地ではマニラの薄色が茶色く濁り、選んだ行が汚れて見える */
+  tbody tr.selected,
+  tbody tr.selected:hover {
+    background: var(--slate-soft);
   }
   /* 一括操作の対象。行では地の色が選択と同じになってしまうため、左端に帯を出す */
   tbody tr.marked {
@@ -369,11 +385,18 @@
     background: var(--surface-2);
     color: var(--ink);
   }
+  /* 余った幅は作業名が受け取る。ほかの列は中身の幅に縮み、長い名前だけが省略される */
   .name-cell {
+    width: 100%;
+    max-width: 0;
     font-weight: 600;
-    max-width: 260px;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* 空の欄。列ごとに字形や太さが変わらないよう、どの列でも同じ線を引く */
+  .none {
+    color: var(--ink-3);
+    font-family: var(--sans);
   }
   /* 絞り込み中だけ現れる。作業名ではないので細く添える */
   .hit {
@@ -405,11 +428,15 @@
   .st-done .st-dot {
     background: var(--green);
   }
+  /* ボードの印と同じく言葉で出す。記号だけでは何の警告か読めない */
   .stale-mini {
     display: inline-block;
     margin-left: 5px;
+    padding: 0 5px;
+    border-radius: 99px;
+    background: var(--red-soft);
     color: var(--red);
-    font-weight: 700;
+    font-size: 10px;
   }
   /* 放置と同じ位置に添えるが、意図して止めている状態なので警告色にしない */
   .hold-mini {
@@ -420,6 +447,8 @@
     background: var(--slate-soft);
     color: var(--slate);
     font-size: 10px;
+    /* 選択行の地と同じ色なので、縁で形を残す */
+    box-shadow: inset 0 0 0 1px var(--line-strong);
   }
   .mini-bar-wrap {
     display: inline-flex;
@@ -433,6 +462,10 @@
     border-radius: 99px;
     background: var(--slate-soft);
     overflow: hidden;
+  }
+  /* 選択行の地は溝と同じ色なので、溝を一段濃くして長さを読めるようにする */
+  tr.selected .mini-bar {
+    background: var(--line-strong);
   }
   .mini-fill {
     display: block;
@@ -452,6 +485,10 @@
     border-radius: 4px;
     font-size: 10.5px;
     margin-right: 4px;
+  }
+  .tag.more {
+    background: none;
+    color: var(--ink-3);
   }
   .empty {
     text-align: center;
