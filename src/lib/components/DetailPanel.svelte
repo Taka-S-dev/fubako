@@ -730,6 +730,7 @@
               max="100"
               step="5"
               value={manualProgress ?? 0}
+              class:unset={manualProgress === null}
               style="--filled: {manualProgress ?? 0}%"
               oninput={(e) => (manualProgress = Number(e.currentTarget.value))}
               onchange={save}
@@ -828,10 +829,24 @@
         {/if}
       </div>
     </div>
-    <div class="row">
-      <span class="label">期限</span>
-      <input class="field" type="date" bind:value={due} onblur={onDueBlur} />
-    </div>
+    <!-- 完了した作業の期限は過ぎた予定なので、付いていたときだけ記録として読ませる -->
+    {#if !task.archived}
+      <div class="row">
+        <span class="label">期限</span>
+        <input
+          class="field due"
+          class:empty={!due}
+          type="date"
+          bind:value={due}
+          onblur={onDueBlur}
+        />
+      </div>
+    {:else if task.due}
+      <div class="row">
+        <span class="label">期限</span>
+        <span>{task.due.replaceAll('-', '/')}</span>
+      </div>
+    {/if}
     <div class="row memo-row">
       <!-- 広げるボタンは「補足」の見出しの下に置き、どの欄のものか読めるようにする -->
       <div class="memo-label">
@@ -1394,6 +1409,10 @@
     box-shadow: 0 0 0 1px var(--line-strong);
     cursor: pointer;
   }
+  /* 未設定のときは、0% と読み違えないよう、つまみを薄くして置いてあるだけに見せる */
+  .p-line input[type='range'].unset::-webkit-slider-thumb {
+    background: var(--slate-soft);
+  }
   .p-value {
     width: 38px;
     text-align: right;
@@ -1427,7 +1446,9 @@
   .memo-row textarea.field {
     field-sizing: content;
     min-height: calc(4lh + 16px);
-    max-height: 60vh;
+    /* 欄が伸びすぎると、下の参照ややることが画面の外へ押し出される。
+       長く読み書きするときは拡大ボタンの画面へ移る */
+    max-height: min(calc(14lh + 16px), 40vh);
   }
   /* 折り返さないときは横にスクロールし、桁がそろうよう等幅にする。
      幅は欄に固定して、長い行で欄が横に広がらないようにする */
@@ -1436,6 +1457,12 @@
     white-space: pre;
     overflow-x: auto;
     font-family: var(--mono);
+    /* 横のスクロールバーが出ても、最後の行がその下に隠れないようにする */
+    padding-bottom: 16px;
+  }
+  /* 期限が空のときは、ブラウザが出す yyyy/mm/dd を薄くして入力例として見せる */
+  .due.empty:not(:focus) {
+    color: var(--ink-3);
   }
   .seg {
     display: inline-flex;
