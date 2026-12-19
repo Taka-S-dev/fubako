@@ -5,7 +5,6 @@
   let {
     query = $bindable(),
     view = $bindable(),
-    brandName,
     configured,
     alltags,
     pinned,
@@ -25,7 +24,6 @@
   }: {
     query: string;
     view: ViewName;
-    brandName: string;
     configured: boolean;
     /** 入力中の #タグ に対する候補。使用頻度順 */
     alltags: string[];
@@ -110,16 +108,7 @@
 </script>
 
 <header class="topbar">
-  <div class="brand">
-    <svg width="18" height="15" viewBox="0 0 18 15" aria-hidden="true">
-      <path
-        d="M1 3.5C1 2.7 1.7 2 2.5 2h4l1.5 2h7.5c.8 0 1.5.7 1.5 1.5v7c0 .8-.7 1.5-1.5 1.5h-13C1.7 14 1 13.3 1 12.5v-9z"
-        fill="var(--manila)"
-        opacity="0.85"
-      />
-    </svg>
-    {#if brandName}<span class="brand-name">{brandName}</span>{/if}
-  </div>
+  <!-- アプリの名前と印はタイトルバーにある。ここに置くと右の「フォルダを開く」と紛らわしい -->
   <nav class="view-seg" aria-label="表示切り替え">
     {#each views as v (v.id)}
       <button class="view-btn" class:active={view === v.id} onclick={() => (view = v.id)}>
@@ -134,7 +123,7 @@
       class:filtering={!!query}
       bind:this={searchEl}
       bind:value={query}
-      placeholder="検索: 名前・タグ・補足・日付　　#タグ名 でタグだけに限定   (Ctrl+F)"
+      placeholder="検索（Ctrl+F）"
       disabled={!configured}
       oninput={() => {
         dismissed = false;
@@ -144,10 +133,49 @@
       onfocus={() => (focused = true)}
       onblur={() => (focused = false)}
     />
-    {#if query}
-      <button class="clear" onclick={clear} aria-label="絞り込みを解除" title="絞り込みを解除 (Esc)"
-        >✕</button
+    <!-- 欄の右端に、検索の解除と、検索に重ねる絞り込みを置く。離して置くと、
+         漏斗が検索の一部ではなく、右の操作ボタンの仲間に見える -->
+    <div class="search-tools">
+      {#if query}
+        <button class="clear" onclick={clear} aria-label="絞り込みを解除" title="絞り込みを解除 (Esc)"
+          >✕</button
+        >
+      {/if}
+    <!-- 漏斗の絞り込みは検索とは別の層。効いている間は角に外した件数を小さく出すだけで、
+         帯は出さない。保存しないので、再起動すれば必ず全件に戻る -->
+    <button
+      class="funnel"
+      class:on={!!activeFilter}
+      onclick={onfilters}
+      disabled={!configured}
+      aria-pressed={!!activeFilter}
+      aria-label="絞り込みを選ぶ"
+      title={activeFilter ? `絞り込み: ${activeFilter}（${filterHidden} 件を除外）` : '絞り込みを選ぶ'}
+    >
+      {#if activeFilter}<span class="hidden-count" aria-hidden="true">{filterHidden}</span>{/if}
+      <svg
+        width="14"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
       >
+        <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z" />
+      </svg>
+    </button>
+    </div>
+    <!-- 書き方は欄に入ったときだけ出す。プレースホルダーに書くと、打ち始めた途端に消えるうえ、
+         ふだんは画面で一番目立つ場所を説明文が占める -->
+    {#if focused && !query}
+      <p class="search-hint">
+        <span><kbd>#タグ</kbd> タグだけ</span>
+        <span><kbd>-語</kbd> 除外</span>
+        <span>語を並べると、すべてを含むもの</span>
+      </p>
     {/if}
     {#if suggestions.length > 0}
       <ul class="search-suggest">
@@ -165,32 +193,6 @@
       </ul>
     {/if}
   </div>
-  <!-- 漏斗の絞り込みは検索とは別の層。効いている間は角に外した件数を小さく出すだけで、
-       帯は出さない。保存しないので、再起動すれば必ず全件に戻る -->
-  <button
-    class="btn gear funnel"
-    class:on={!!activeFilter}
-    onclick={onfilters}
-    disabled={!configured}
-    aria-pressed={!!activeFilter}
-    aria-label="絞り込みを選ぶ"
-    title={activeFilter ? `絞り込み: ${activeFilter}（${filterHidden} 件を除外）` : '絞り込みを選ぶ'}
-  >
-    {#if activeFilter}<span class="hidden-count" aria-hidden="true">{filterHidden}</span>{/if}
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.8"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z" />
-    </svg>
-  </button>
   <div class="top-actions">
     <button class="btn primary" onclick={oncreate} disabled={!configured}> ＋ 新しい作業 </button>
     <button
@@ -297,15 +299,6 @@
     border-bottom: 1px solid var(--line);
     flex: none;
   }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-weight: 700;
-    font-size: 13.5px;
-    letter-spacing: 0.01em;
-    flex: none;
-  }
   .search-wrap {
     flex: 1;
     max-width: 560px;
@@ -314,7 +307,7 @@
   }
   .search {
     width: 100%;
-    padding: 8px 30px 8px 12px;
+    padding: 8px 64px 8px 14px;
     font-size: 12.5px;
     border: 1px solid var(--line-strong);
     border-radius: 99px;
@@ -381,11 +374,44 @@
     background: var(--surface);
     color: var(--ink);
   }
-  .clear {
+  .search-tools {
     position: absolute;
-    right: 6px;
+    right: 5px;
     top: 50%;
     transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .search-hint {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 12px;
+    right: 12px;
+    z-index: 30;
+    margin: 0;
+    padding: 7px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-lift);
+    font-size: 11.5px;
+    color: var(--ink-2);
+    pointer-events: none;
+  }
+  .search-hint kbd {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+  .clear {
     border: none;
     background: none;
     color: var(--ink-3);
@@ -471,12 +497,21 @@
   .gear svg {
     display: block;
   }
-  /* 検索欄の脇。主操作の列より一段軽く見せる */
+  /* 検索欄の中に置く。欄の文字と同じく、普段は控えめにする */
   .funnel {
-    flex: none;
-    border-color: transparent;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 99px;
     background: none;
     color: var(--ink-3);
+  }
+  .funnel:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
   .funnel:hover {
     color: var(--ink);
@@ -489,19 +524,20 @@
     color: var(--manila-ink);
   }
   /* 外した件数。目に入る程度で、読みに行けば分かる大きさ */
+  /* 欄の枠からはみ出さないよう、漏斗の右肩に小さく重ねる */
   .hidden-count {
     position: absolute;
-    top: -4px;
-    right: -4px;
-    min-width: 15px;
-    height: 15px;
-    padding: 0 4px;
-    border-radius: 8px;
+    top: 0;
+    right: -2px;
+    min-width: 13px;
+    height: 13px;
+    padding: 0 3px;
+    border-radius: 7px;
     background: var(--manila);
     color: var(--on-solid);
-    font-size: 10px;
+    font-size: 9px;
     font-weight: 700;
-    line-height: 15px;
+    line-height: 13px;
     text-align: center;
   }
   .gear.pinned {
@@ -515,9 +551,6 @@
     .topbar {
       gap: 8px;
       padding: 8px 10px;
-    }
-    .brand-name {
-      display: none;
     }
     .view-btn {
       padding: 6px 9px;

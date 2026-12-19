@@ -125,7 +125,6 @@
   const COMPACT_WIDTH = 520;
   let windowWidth = $state(typeof window === 'undefined' ? 1180 : window.innerWidth);
   const compact = $derived(loaded && configured && windowWidth < COMPACT_WIDTH);
-  const brandName = $derived(config?.display_name ?? 'Fubako');
   const selected = $derived(tasks.find((t) => t.path === selectedPath) ?? null);
   const markedSet = $derived(new Set(markedPaths));
 
@@ -1137,7 +1136,6 @@
       bind:this={topBar}
       bind:query
       bind:view
-      {brandName}
       {configured}
       alltags={allTags}
       {pinned}
@@ -1182,9 +1180,9 @@
         <ListView
           tasks={filtered}
           {selectedPath}
-          {terms}
           markedPaths={markedSet}
           {hints}
+          {terms}
           state={listState}
           onselect={selectCard}
           onopen={openCard}
@@ -1205,9 +1203,9 @@
         <BoardView
           tasks={filtered}
           {selectedPath}
-          {terms}
           markedPaths={markedSet}
           {hints}
+          {terms}
           dragOver={drag.over}
           dragging={drag.dragging}
           filtering={!!query}
