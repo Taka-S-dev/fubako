@@ -19,14 +19,19 @@ export function daysSince(iso: string | null | undefined): number | null {
   return Math.floor((Date.now() - d.getTime()) / 86_400_000);
 }
 
-/** 相対表示: 今日 / 昨日 / n日前 / n週間前 */
+/**
+ * 相対表示: 今日 / 昨日 / n日前 / n週間前 / nか月前 / n年前。
+ * 単位は経った長さに合わせて粗くする。「19週間前」のように数が大きいと、換算しないと読めない
+ */
 export function relativeDays(iso: string | null | undefined): string {
   const days = daysSince(iso);
   if (days === null) return '—';
   if (days <= 0) return '今日';
   if (days === 1) return '昨日';
   if (days < 14) return `${days}日前`;
-  return `${Math.floor(days / 7)}週間前`;
+  if (days < 60) return `${Math.floor(days / 7)}週間前`;
+  if (days < 365) return `${Math.floor(days / 30)}か月前`;
+  return `${Math.floor(days / 365)}年前`;
 }
 
 export function fmtSize(bytes: number): string {

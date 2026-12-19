@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   fmtDurationCompact,
   fmtMinutes,
@@ -9,6 +9,7 @@ import {
   joinPrefix,
   newFolderName,
   parseDuration,
+  relativeDays,
   todayPrefix,
 } from './format';
 
@@ -130,5 +131,29 @@ describe('newFolderName', () => {
 
   it('フォルダ名に使えない文字は _ にする', () => {
     expect(newFolderName('点検:', 'a/b')).toBe(`${todayPrefix()}_点検_a_b`);
+  });
+});
+
+describe('relativeDays', () => {
+  afterEach(() => vi.useRealTimers());
+  const ago = (days: number) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-19T12:00:00'));
+    return relativeDays(new Date(Date.now() - days * 86_400_000).toISOString());
+  };
+
+  it('経った長さに合わせて単位を粗くする', () => {
+    expect(ago(0)).toBe('今日');
+    expect(ago(1)).toBe('昨日');
+    expect(ago(13)).toBe('13日前');
+    expect(ago(14)).toBe('2週間前');
+    expect(ago(59)).toBe('8週間前');
+    expect(ago(133)).toBe('4か月前');
+    expect(ago(364)).toBe('12か月前');
+    expect(ago(800)).toBe('2年前');
+  });
+
+  it('日付が無ければ線を返す', () => {
+    expect(relativeDays(null)).toBe('—');
   });
 });
