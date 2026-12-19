@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ListSortKey, ListViewState, Status, Task } from '$lib/types';
   import { daysSince, fmtDate, fmtPrefix, isOverdue, relativeDays } from '$lib/format';
-  import { matchHint } from '$lib/search';
+  import { matchHint, tagsToShow, type SearchTerms } from '$lib/search';
   import type { DeepView } from '$lib/deep';
 
   let {
@@ -9,6 +9,7 @@
     selectedPath,
     markedPaths,
     hints,
+    terms,
     state,
     onselect,
     onopen,
@@ -21,6 +22,8 @@
     markedPaths: Set<string>;
     /** 検索の一致箇所（一覧に出ていない場所で当たったものだけ） */
     hints: Map<string, string>;
+    /** 検索の条件。一致したタグを先に並べて印を付ける */
+    terms: SearchTerms;
     /** 表示条件は親が持つ。ビューを切り替えても選び直さずに済む */
     state: ListViewState;
     onselect: (t: Task, e: MouseEvent) => void;
@@ -128,6 +131,7 @@
       </thead>
       <tbody>
         {#each rows as t (t.path)}
+          {@const tagView = tagsToShow(t.tags, terms)}
           <tr
             data-task={t.path}
             class:selected={t.path === selectedPath}
@@ -179,10 +183,11 @@
               {t.archived ? `完了 ${fmtDate(t.completed_at)}` : relativeDays(t.last_activity)}
             </td>
             <td>
-              {#each t.tags.slice(0, 3) as tag (tag)}<span class="tag">{tag}</span>{/each}
+              {#each tagView.shown as tg (tg.tag)}<span class="tag" class:hit={tg.hit}>{tg.tag}</span
+                >{/each}
               <!-- 並べきれないぶんは数だけ出す。黙って省くと、付いていないように見える -->
-              {#if t.tags.length > 3}<span class="tag more" title={t.tags.slice(3).join(', ')}
-                  >+{t.tags.length - 3}</span
+              {#if tagView.rest.length}<span class="tag more" title={tagView.rest.join(', ')}
+                  >+{tagView.rest.length}</span
                 >{/if}
             </td>
           </tr>
@@ -489,6 +494,12 @@
   .tag.more {
     background: none;
     color: var(--ink-3);
+  }
+  /* 検索に一致したタグ。詳細パネルのタグと同じ色で、何で絞り込まれたかを示す */
+  .tag.hit {
+    background: var(--manila-soft);
+    border-color: var(--manila-tab);
+    color: var(--manila-ink);
   }
   .empty {
     text-align: center;

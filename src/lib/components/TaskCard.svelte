@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Task } from '$lib/types';
+  import { parseTerms, tagsToShow, type SearchTerms } from '$lib/search';
   import { daysSince, fmtMinutes, fmtPrefix, isOverdue, relativeDays } from '$lib/format';
 
   let {
@@ -7,6 +8,7 @@
     selected = false,
     marked = false,
     hint = null,
+    terms = parseTerms(''),
     onselect,
     onopen,
     onpointerdown,
@@ -18,12 +20,15 @@
     marked?: boolean;
     /** 検索の一致箇所。カードに出ていない場所で当たったときだけ入る */
     hint?: string | null;
+    /** 検索の条件。一致したタグを先に並べて印を付ける */
+    terms?: SearchTerms;
     onselect: (t: Task, e: MouseEvent) => void;
     onopen: (t: Task) => void;
     onpointerdown: (e: PointerEvent, t: Task) => void;
     oncontext: (e: MouseEvent, t: Task) => void;
   } = $props();
 
+  const tagView = $derived(tagsToShow(task.tags, terms));
   const dateLabel = $derived(
     fmtPrefix(task.date_prefix) ??
       (task.created_at ? task.created_at.slice(0, 10).replaceAll('-', '.') : null)
@@ -85,12 +90,12 @@
     <span>
       {task.archived ? `完了 ${relativeDays(task.completed_at)}` : `更新 ${relativeDays(task.last_activity)}`}
     </span>
-    {#each task.tags.slice(0, 3) as tag (tag)}
-      <span class="tag">{tag}</span>
+    {#each tagView.shown as t (t.tag)}
+      <span class="tag" class:hit={t.hit}>{t.tag}</span>
     {/each}
     <!-- 並べきれないぶんは数だけ出す。黙って省くと、付いていないように見える -->
-    {#if task.tags.length > 3}
-      <span class="tag more" title={task.tags.slice(3).join(', ')}>+{task.tags.length - 3}</span>
+    {#if tagView.rest.length}
+      <span class="tag more" title={tagView.rest.join(', ')}>+{tagView.rest.length}</span>
     {/if}
   </div>
   <!-- 検索で当たった場所がカードに出ていないときだけ、その場所を伝える -->
@@ -290,6 +295,12 @@
   .tag.more {
     background: none;
     color: var(--ink-3);
+  }
+  /* 検索に一致したタグ。詳細パネルのタグと同じ色で、何で絞り込まれたかを示す */
+  .tag.hit {
+    background: var(--manila-soft);
+    border-color: var(--manila-tab);
+    color: var(--manila-ink);
   }
 
   /* 手が動いていない作業は名前も弱める。名前が一番太く大きいので、

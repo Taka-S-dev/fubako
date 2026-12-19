@@ -85,6 +85,27 @@ export function filterTasks(tasks: Task[], terms: SearchTerms): Task[] {
   });
 }
 
+/** カードと一覧の行に並べるタグの数。これを超えたぶんは数だけ出す */
+export const TAG_LIMIT = 3;
+
+/**
+ * カードと一覧の行に並べるタグ。検索に一致したタグを先に並べ、hit で印を付ける。
+ * 並べきれないタグに一致すると、何で絞り込まれたのか画面から読めなくなるため
+ */
+export function tagsToShow(
+  tags: string[],
+  terms: SearchTerms,
+  limit = TAG_LIMIT
+): { shown: { tag: string; hit: boolean }[]; rest: string[] } {
+  const queries = [...terms.tags, ...terms.text].map((q) => q.toLowerCase());
+  const marked = tags.map((tag) => ({
+    tag,
+    hit: queries.some((q) => tag.toLowerCase().includes(q)),
+  }));
+  const ordered = [...marked.filter((t) => t.hit), ...marked.filter((t) => !t.hit)];
+  return { shown: ordered.slice(0, limit), rest: ordered.slice(limit).map((t) => t.tag) };
+}
+
 /**
  * カードに出ていない場所で一致したとき、その場所を返す（出ているなら null）。
  * ファイル名・補足・やることで当たった作業は、カードのどこを見ても
@@ -93,7 +114,8 @@ export function filterTasks(tasks: Task[], terms: SearchTerms): Task[] {
  */
 export function matchHint(task: Task, terms: SearchTerms): string | null {
   if (!terms.text.length) return null;
-  const shown = [task.folder_name, task.name, task.tags.join(' ')].join(' ').toLowerCase();
+  const visibleTags = tagsToShow(task.tags, terms).shown.map((t) => t.tag);
+  const shown = [task.folder_name, task.name, ...visibleTags].join(' ').toLowerCase();
   const hidden = terms.text.map((w) => w.toLowerCase()).filter((w) => !shown.includes(w));
   if (!hidden.length) return null;
 

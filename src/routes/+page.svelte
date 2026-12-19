@@ -1182,6 +1182,7 @@
         <ListView
           tasks={filtered}
           {selectedPath}
+          {terms}
           markedPaths={markedSet}
           {hints}
           state={listState}
@@ -1204,6 +1205,7 @@
         <BoardView
           tasks={filtered}
           {selectedPath}
+          {terms}
           markedPaths={markedSet}
           {hints}
           dragOver={drag.over}

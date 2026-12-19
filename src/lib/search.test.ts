@@ -8,6 +8,7 @@ import {
   matchHint,
   parseTerms,
   tagSuggestions,
+  tagsToShow,
 } from './search';
 import type { Task } from './types';
 
@@ -213,5 +214,33 @@ describe('除外', () => {
     expect(filterLabel(parseTerms('#調査 -test'))).toBe(
       'タグ「調査」 かつ 「test」を除くで絞り込み中'
     );
+  });
+});
+
+describe('tagsToShow', () => {
+  const tags = ['today', 'test', 'test1', 'test4', 'sasasa'];
+
+  it('検索語が無ければ、付けた順に上限まで並べて残りを返す', () => {
+    const r = tagsToShow(tags, parseTerms(''));
+    expect(r.shown.map((t) => t.tag)).toEqual(['today', 'test', 'test1']);
+    expect(r.shown.every((t) => !t.hit)).toBe(true);
+    expect(r.rest).toEqual(['test4', 'sasasa']);
+  });
+
+  it('一致したタグは、上限の外にあっても先頭に出して印を付ける', () => {
+    const r = tagsToShow(tags, parseTerms('sasasa'));
+    expect(r.shown[0]).toEqual({ tag: 'sasasa', hit: true });
+    expect(r.rest).toEqual(['test1', 'test4']);
+  });
+
+  it('#タグ の条件にも同じく印を付ける', () => {
+    expect(tagsToShow(tags, parseTerms('#test4')).shown[0]).toEqual({ tag: 'test4', hit: true });
+  });
+});
+
+describe('matchHint と並べきれないタグ', () => {
+  it('一致したタグは先頭に並ぶので、ほかの場所を一致箇所として挙げない', () => {
+    const t = task({ tags: ['a', 'b', 'c', 'd', 'sasasa'], memo: 'sasasa のメモ' });
+    expect(matchHint(t, parseTerms('sasasa'))).toBeNull();
   });
 });

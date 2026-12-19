@@ -3,12 +3,14 @@
   import DeepSection from './DeepSection.svelte';
   import type { DeepView } from '$lib/deep';
   import type { Status, Task } from '$lib/types';
+  import type { SearchTerms } from '$lib/search';
 
   let {
     tasks,
     selectedPath,
     markedPaths,
     hints,
+    terms,
     dragOver,
     dragging,
     filtering,
@@ -25,6 +27,8 @@
     markedPaths: Set<string>;
     /** 検索の一致箇所（カードに出ていない場所で当たったものだけ） */
     hints: Map<string, string>;
+    /** 検索の条件。カードは一致したタグを先に並べる */
+    terms: SearchTerms;
     /** ドロップ先として光らせる列 */
     dragOver: Status | null;
     dragging: boolean;
@@ -91,6 +95,7 @@
             selected={task.path === selectedPath}
             marked={markedPaths.has(task.path)}
             hint={hints.get(task.path) ?? null}
+            {terms}
             {onselect}
             {onopen}
             {onpointerdown}
