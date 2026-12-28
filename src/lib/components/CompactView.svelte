@@ -193,9 +193,10 @@
     background: var(--slate-soft);
     color: var(--slate);
   }
+  /* 赤は期限切れに取っておく。放置は止まっているだけなので一段弱い色にする */
   .badge.stale {
-    background: var(--red-soft);
-    color: var(--red);
+    background: var(--orange-soft);
+    color: var(--orange);
   }
   .badge.due {
     background: var(--slate-soft);

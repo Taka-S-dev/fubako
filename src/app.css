@@ -24,6 +24,9 @@
   --green-soft: #dfeee5;
   --red: #c05046;
   --red-soft: #f5dedb;
+  /* 放置。期限切れの赤より一段弱い警告で、進行中の金色とも色相を離す。地との差 4.7:1 */
+  --orange: #a34f10;
+  --orange-soft: #f9e7d6;
 
   --accent: #cf8a1d;
   /* 強調のマニラを一段濃くしたもの（グラフの hover など） */
@@ -86,6 +89,9 @@
      明るい地より強く出るため、一段沈めて画面を支配しないようにする */
   --red: #c2695f;
   --red-soft: #35201e;
+  /* 地との差 5.5:1 */
+  --orange: #e38b4a;
+  --orange-soft: #3a2618;
 
   --accent: #d9a04a;
   --manila-strong: #e5b063;

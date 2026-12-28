@@ -497,8 +497,8 @@
     margin-left: 5px;
     padding: 0 5px;
     border-radius: 99px;
-    background: var(--red-soft);
-    color: var(--red);
+    background: var(--orange-soft);
+    color: var(--orange);
     font-size: 10px;
   }
   /* 放置と同じ位置に添えるが、意図して止めている状態なので警告色にしない */

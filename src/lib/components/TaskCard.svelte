@@ -203,9 +203,10 @@
     border-radius: 99px;
     white-space: nowrap;
   }
+  /* 赤は期限切れに取っておく。放置は止まっているだけなので一段弱い色にする */
   .badge.stale {
-    background: var(--red-soft);
-    color: var(--red);
+    background: var(--orange-soft);
+    color: var(--orange);
   }
   /* 放置とは違い、こちらは意図して止めている状態なので警告色にしない */
   .badge.hold {
