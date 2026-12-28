@@ -56,6 +56,7 @@
     onentrycontext,
     onmenu,
     oncopytext,
+    onremoved,
   }: {
     task: Task;
     listing: FolderListing;
@@ -83,6 +84,8 @@
     onmenu: (e: MouseEvent, items: MenuItem[]) => void;
     /** 文字をコピーして知らせる。what は知らせに出す名前（件名など） */
     oncopytext: (text: string, what: string) => void;
+    /** 消したことを知らせる。restore を呼べば戻せる。戻せなかったら false */
+    onremoved: (message: string, restore: () => boolean) => void;
   } = $props();
 
   let status = $state<Status>('doing');
@@ -411,8 +414,35 @@
 
   /** 関連の項目を削除する。元のメールや予定には触れず、この一覧の記録だけを消す。一覧の並びは先頭から切り出しているので、表示の番号がそのまま全体の番号になる */
   function removeRelated(index: number) {
+    const item = $state.snapshot(task.related[index]) as RelatedItem;
     openRelated = [];
     saveRelated(task.related.filter((_, i) => i !== index));
+    removed(`関連「${shorten(item.title)}」を削除しました`, () => {
+      const key = JSON.stringify(item);
+      if (task.related.some((r) => JSON.stringify($state.snapshot(r)) === key)) return;
+      const next = [...task.related];
+      next.splice(Math.min(index, next.length), 0, item);
+      saveRelated(next);
+    });
+  }
+
+  /** 知らせに出す名前。長いものは先頭だけにする */
+  function shorten(text: string): string {
+    return text.length > 24 ? text.slice(0, 23) + '…' : text;
+  }
+
+  /**
+   * 消したものを、知らせの「元に戻す」から戻せるようにする。消すたびに確かめるより、
+   * すぐ消して戻せるほうが手が止まらない。戻すのは、この作業を開いている間だけ。
+   * 離れた作業の中身を後から書き換えると、その間のほかの変更とぶつかる
+   */
+  function removed(message: string, restore: () => void) {
+    const s = session;
+    onremoved(message, () => {
+      if (!s || session !== s) return false;
+      restore();
+      return true;
+    });
   }
 
   /** 相手と日付。日付は年まで出す */
@@ -513,8 +543,13 @@
   }
 
   function removeTag(index: number) {
-    tags.splice(index, 1);
+    const [tag] = tags.splice(index, 1);
     save();
+    removed(`タグ「${shorten(tag)}」を外しました`, () => {
+      if (tags.includes(tag)) return;
+      tags.splice(Math.min(index, tags.length), 0, tag);
+      save();
+    });
   }
 
   function onTagKeydown(e: KeyboardEvent) {
@@ -752,8 +787,12 @@
     // 行が詰まると位置がずれるため、進行中の目印は落とす
     opening = -1;
     busyRow = -1;
-    links.splice(index, 1);
+    const [link] = $state.snapshot(links.splice(index, 1));
     save();
+    removed(`参照「${shorten(link.label || link.url)}」を削除しました`, () => {
+      links.splice(Math.min(index, links.length), 0, link);
+      save();
+    });
   }
 
   // 編集は表示名と URL の両方。鉛筆が片方だけを指すと、どちらが変わるのか
@@ -796,8 +835,12 @@
     save();
   }
   function removeItem(index: number) {
-    checklist.splice(index, 1);
+    const [item] = $state.snapshot(checklist.splice(index, 1));
     save();
+    removed(`やること「${shorten(item.text)}」を削除しました`, () => {
+      checklist.splice(Math.min(index, checklist.length), 0, item);
+      save();
+    });
   }
   function addItem() {
     const text = newItemText.trim();

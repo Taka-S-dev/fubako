@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -82,7 +82,9 @@
     showSettings = true;
   }
   let autostart = $state(false);
-  let toasts = $state<{ id: number; msg: string; kind: 'info' | 'error' }[]>([]);
+  /** undo があれば「元に戻す」を添える。戻せなかったら false を返す */
+  type Toast = { id: number; msg: string; kind: 'info' | 'error'; undo?: () => boolean };
+  let toasts = $state<Toast[]>([]);
   let topBar: ReturnType<typeof TopBar> | undefined = $state();
 
   const drag = new CardDrag(dropOn);
@@ -112,6 +114,24 @@
   function dismissToast(id: number) {
     toasts = toasts.filter((t) => t.id !== id);
   }
+
+  /** 消したことを知らせ、しばらく「元に戻す」を出す。読んで押すまでの間を見て、ふつうより長く残す */
+  function toastUndo(msg: string, undo: () => boolean) {
+    const id = ++toastSeq;
+    toasts.push({ id, msg, kind: 'info', undo });
+    setTimeout(() => dismissToast(id), 8000);
+  }
+  function runUndo(t: Toast) {
+    dismissToast(t.id);
+    if (!t.undo?.()) toast('元に戻せませんでした。別の作業を開いたあとは戻せません', 'error');
+  }
+  // 別の作業を開いたら、前の作業の「元に戻す」は片付ける。押しても戻せないため
+  $effect(() => {
+    void selectedPath;
+    untrack(() => {
+      if (toasts.some((t) => t.undo)) toasts = toasts.filter((t) => !t.undo);
+    });
+  });
 
   // 地の明暗は設定が「自動」なら OS に従う。app.html が先に OS の値を
   // 置いているので、ここは設定を読んだあとの上書きと、自動のときの追従を担う
@@ -1070,6 +1090,16 @@
       moveSelection(e.key === 'ArrowRight' ? 1 : -1, 0);
       return;
     }
+    // 入力欄の外の Ctrl+Z は、いちばん新しい「元に戻す」を押したのと同じにする。
+    // 入力欄の中では、打った文字の取り消しのまま
+    if (e.ctrlKey && e.key.toLowerCase() === 'z' && !inField) {
+      const last = toasts.findLast((t) => t.undo);
+      if (last) {
+        e.preventDefault();
+        runUndo(last);
+        return;
+      }
+    }
     if (e.ctrlKey && e.key.toLowerCase() === 'w') {
       // 閉じるボタンと同じく、選んでいるものを保ったまましまう。
       // Esc は絞り込みや選択を片付けてから閉じるので、続きから戻れない
@@ -1337,6 +1367,7 @@
           onentrycontext={entryMenu}
           onmenu={openMenu}
           oncopytext={copyText}
+          onremoved={toastUndo}
         />
       {:else if deepSelected}
         <DeepDetail
@@ -1375,6 +1406,13 @@
         >
           <span>{t.msg}</span><span class="toast-x" aria-hidden="true">✕</span>
         </button>
+      {:else if t.undo}
+        <div class="toast with-action">
+          <span>{t.msg}</span>
+          <button class="toast-action" onclick={() => runUndo(t)} title="元に戻す (Ctrl+Z)">
+            元に戻す
+          </button>
+        </div>
       {:else}
         <div class="toast">{t.msg}</div>
       {/if}
@@ -1484,6 +1522,25 @@
     font-size: 12.5px;
     box-shadow: var(--shadow-lift);
     animation: rise 0.18s ease;
+  }
+  /* 「元に戻す」は文と同じ帯に置く。押せることが分かるよう、色を変えて太くする */
+  .toast.with-action {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding-right: 8px;
+  }
+  .toast-action {
+    border: none;
+    background: none;
+    color: var(--toast-action);
+    font: inherit;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 99px;
+  }
+  .toast-action:hover {
+    background: color-mix(in srgb, var(--on-solid) 14%, transparent);
   }
   /* エラーは押すまで残るので、閉じられることが分かる形にする。長い文は折り返して読ませる */
   .toast.error {
