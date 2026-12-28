@@ -834,7 +834,24 @@
   <header>
     <div class="path-line">
       <span class="mono path" title={task.path}>{task.path}</span>
-      <button class="icon-btn" onclick={onclose} title="閉じる (Esc)" aria-label="閉じる">✕</button>
+      <!-- ウィンドウを閉じる ✕ の真下に来るので、同じ記号にせず右のパネルの形で描く -->
+      <button class="icon-btn" onclick={onclose} title="詳細を閉じる (Esc)" aria-label="詳細を閉じる">
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <!-- 塗った右側が、今開いているこのパネル -->
+          <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4z" fill="currentColor" />
+        </svg>
+      </button>
     </div>
     {#if renaming}
       <div class="rename-row">
@@ -1615,6 +1632,10 @@
   }
   .icon-btn:hover {
     background: var(--surface-2);
+    color: var(--ink);
+  }
+  .icon-btn svg {
+    display: block;
   }
   h2 {
     margin: 0 0 10px;

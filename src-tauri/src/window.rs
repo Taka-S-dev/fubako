@@ -85,6 +85,7 @@ pub fn create(app: &App) -> tauri::Result<WebviewWindow> {
         .title(&app.package_info().name)
         .inner_size(1180.0, 780.0)
         .min_inner_size(340.0, 300.0)
+        .decorations(false)
         .data_directory(data_dir)
         .build()
 }

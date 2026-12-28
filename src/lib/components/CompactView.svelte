@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WindowControls from './WindowControls.svelte';
   import type { Task } from '$lib/types';
   import { daysSince, isOverdue } from '$lib/format';
 
@@ -28,8 +29,10 @@
 </script>
 
 <div class="compact">
-  <header>
-    <span class="count">進行中 {rows.length}</span>
+  <!-- OS のタイトルバーの代わりも兼ねる。空いているところをつかめばウィンドウが動く -->
+  <header data-tauri-drag-region>
+    <!-- 押しても何も起きない文字なので、ここをつかんでも動かせるようにする -->
+    <span class="count" data-tauri-drag-region>進行中 {rows.length}</span>
     <button
       class="pin"
       class:on={pinned}
@@ -54,6 +57,9 @@
         />
       </svg>
     </button>
+    <div class="caption">
+      <WindowControls />
+    </div>
   </header>
 
   {#if rows.length === 0}
@@ -107,6 +113,12 @@
     align-items: center;
     gap: 8px;
     flex: none;
+  }
+  /* 付箋の余白を打ち消して右上の角に寄せる */
+  .caption {
+    display: flex;
+    align-self: stretch;
+    margin: -6px -8px 0 0;
   }
   .count {
     flex: 1;

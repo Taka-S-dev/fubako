@@ -1,6 +1,7 @@
 <script lang="ts">
   import { applyTagToQuery, filterLabel, hasTerms, parseTerms, tagSuggestions } from '$lib/search';
   import type { ViewName } from '$lib/types';
+  import WindowControls from './WindowControls.svelte';
 
   let {
     query = $bindable(),
@@ -107,8 +108,9 @@
   }
 </script>
 
-<header class="topbar">
-  <!-- アプリの名前と印はタイトルバーにある。ここに置くと右の「フォルダを開く」と紛らわしい -->
+<!-- OS のタイトルバーの代わりも兼ねる。空いているところをつかめばウィンドウが動く。
+     アプリの名前と印は置かない。名前はタスクバーにあり、印は右の「フォルダを開く」と紛らわしい -->
+<header class="topbar" data-tauri-drag-region>
   <nav class="view-seg" aria-label="表示切り替え">
     {#each views as v (v.id)}
       <button class="view-btn" class:active={view === v.id} onclick={() => (view = v.id)}>
@@ -194,7 +196,16 @@
     {/if}
   </div>
   <div class="top-actions">
-    <button class="btn primary" onclick={oncreate} disabled={!configured}> ＋ 新しい作業 </button>
+    <!-- 幅が足りないときは「＋」だけにする。名前は読み上げとツールチップに残す -->
+    <button
+      class="btn primary new"
+      onclick={oncreate}
+      disabled={!configured}
+      aria-label="新しい作業"
+      title="新しい作業 (Ctrl+N)"
+    >
+      ＋<span class="new-label">新しい作業</span>
+    </button>
     <button
       class="btn gear"
       class:pinned
@@ -261,6 +272,9 @@
       </svg>
     </button>
   </div>
+  <div class="caption">
+    <WindowControls />
+  </div>
 </header>
 
 <!-- 記号だけ打っている途中は条件が無いので、バーはまだ出さない -->
@@ -291,13 +305,22 @@
 
 <style>
   .topbar {
+    --pad-y: 10px;
+    --pad-x: 16px;
     display: flex;
     align-items: center;
     gap: 14px;
-    padding: 10px 16px;
+    padding: var(--pad-y) var(--pad-x);
     background: var(--surface);
     border-bottom: 1px solid var(--line);
     flex: none;
+  }
+  /* 帯の余白を打ち消して右上の角に寄せる。最大化したとき、画面の角へ
+     マウスを投げれば閉じるに当たる */
+  .caption {
+    display: flex;
+    align-self: stretch;
+    margin: calc(-1 * var(--pad-y)) calc(-1 * var(--pad-x)) calc(-1 * var(--pad-y)) 0;
   }
   .search-wrap {
     flex: 1;
@@ -547,25 +570,54 @@
   }
 
   /* 付箋のように細くしたときは、ヘッダーを削って一覧に幅を渡す */
+  @media (max-width: 960px) {
+    .new {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      justify-content: center;
+      font-size: 16px;
+    }
+    .new-label {
+      display: none;
+    }
+  }
   @media (max-width: 720px) {
     .topbar {
+      --pad-y: 8px;
+      --pad-x: 10px;
       gap: 8px;
-      padding: 8px 10px;
     }
     .view-btn {
       padding: 6px 9px;
     }
   }
-  /* さらに狭いときは操作を隠さず、検索欄を次の行へ送る */
-  @media (max-width: 620px) {
+  /* さらに狭いときは 2 段にする。上の段は表示の切り替えとウィンドウのボタンで、
+     間の空きをつかめば動かせる。検索欄と操作は下の段に並べる */
+  @media (max-width: 760px) {
     .topbar {
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      grid-template-areas:
+        'views . caption'
+        'search search actions';
+      row-gap: 8px;
+    }
+    .view-seg {
+      grid-area: views;
+      justify-self: start;
+    }
+    .caption {
+      grid-area: caption;
+      margin-bottom: 0;
     }
     .search-wrap {
-      order: 3;
-      flex-basis: 100%;
+      grid-area: search;
       max-width: none;
       margin: 0;
+    }
+    .top-actions {
+      grid-area: actions;
     }
   }
 </style>
