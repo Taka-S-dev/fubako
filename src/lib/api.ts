@@ -1,16 +1,25 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { AppConfig, DeepArchiveListing, FolderListing, MetaPatch, PendingLink, Task } from './types';
+import type { AppConfig, DeepArchiveListing, FolderListing, Locker, MetaPatch, PendingLink, Task } from './types';
 
 /** 保存がほかの書き換えとぶつかって断られたかどうか */
 export function isConflict(e: unknown): boolean {
   return String(e) === 'CONFLICT';
 }
 
-/** 保存の失敗を、利用者に見せる文に直す */
+/** フォルダや中のファイルが開かれていて、移動や名前の変更を断られたかどうか */
+export function isInUse(e: unknown): boolean {
+  return String(e) === 'IN_USE';
+}
+
+/** 保存や移動の失敗を、利用者に見せる文に直す */
 export function saveErrorText(e: unknown): string {
-  return isConflict(e)
-    ? 'ほかで書き換えられていたため保存しませんでした。最新の内容を読み込んだので、もう一度操作してください'
-    : String(e);
+  if (isConflict(e)) {
+    return 'ほかで書き換えられていたため保存しませんでした。最新の内容を読み込んだので、もう一度操作してください';
+  }
+  if (isInUse(e)) {
+    return 'フォルダを使っているアプリがあります。カードの右クリックの「使っているアプリを調べる」で確かめられます';
+  }
+  return String(e);
 }
 
 export const api = {
@@ -59,6 +68,8 @@ export const api = {
   openInExplorer: (path: string) => invoke<void>('open_in_explorer', { path }),
   openEntry: (path: string) => invoke<void>('open_entry', { path }),
   listFolder: (path: string) => invoke<FolderListing>('list_folder', { path }),
+  /** フォルダとその中を開いているアプリ。管理者として動いているアプリは見えない */
+  findLockers: (path: string) => invoke<Locker[]>('find_lockers', { path }),
   getAutostart: () => invoke<boolean>('get_autostart'),
   setAutostart: (enabled: boolean) => invoke<void>('set_autostart', { enabled }),
 };

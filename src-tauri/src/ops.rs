@@ -3,7 +3,7 @@ use crate::model::{
     Task, TaskLink, TaskMeta,
 };
 use crate::scan::{self, META_FILE};
-use crate::{config, watch, AppState};
+use crate::{config, lockers, watch, AppState};
 use chrono::Local;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -144,6 +144,21 @@ fn sanitize_name(name: &str) -> String {
         .collect()
 }
 
+/// フォルダや中のファイルが開かれていて動かせなかったことを画面へ伝える印。
+/// 画面はこれを受けて、使っているアプリの一覧（find_lockers）を出す
+pub const IN_USE: &str = "IN_USE";
+
+/// フォルダを動かせなかったときのエラー。開いているときに出るエラー
+/// （アクセス拒否・共有違反）なら IN_USE を返し、それ以外は理由を文で返す
+fn blocked_message(action: &str, e: &std::io::Error) -> String {
+    const ACCESS_DENIED: i32 = 5;
+    const SHARING_VIOLATION: i32 = 32;
+    if matches!(e.raw_os_error(), Some(ACCESS_DENIED | SHARING_VIOLATION)) {
+        return IN_USE.to_string();
+    }
+    format!("{action}できませんでした: {e}")
+}
+
 /// フォルダを移動する。同一ボリュームは rename、別ボリュームは
 /// 「一時フォルダへコピー → rename で確定 → 元を削除」の順で行い、
 /// 途中で失敗しても元のフォルダが無傷で残るようにする。
@@ -163,11 +178,7 @@ fn move_dir(src: &Path, dest: &Path) -> Result<(), String> {
         Err(e)
             if e.raw_os_error()
                 .is_some_and(|c| CROSS_VOLUME_ERRORS.contains(&c)) => {}
-        Err(e) => {
-            return Err(format!(
-                "フォルダを移動できませんでした。中のファイルを開いていないか確認してください: {e}"
-            ))
-        }
+        Err(e) => return Err(blocked_message("フォルダを移動", &e)),
     }
     // 自分が作ったものだけを片付けられるよう、既存と衝突しない名前を使う
     let tmp = unique_dest(parent, ".fubako-moving");
@@ -497,9 +508,7 @@ fn rename_folder(src: &Path, name: &str, current: &str) -> Result<PathBuf, Strin
     if !case_only && dest.exists() {
         return Err(format!("{folder_name} は既に存在します"));
     }
-    fs::rename(src, &dest).map_err(|e| {
-        format!("名前を変更できませんでした。フォルダや中のファイルを開いていないか確認してください: {e}")
-    })?;
+    fs::rename(src, &dest).map_err(|e| blocked_message("名前を変更", &e))?;
     Ok(dest)
 }
 
@@ -876,6 +885,37 @@ pub async fn list_folder(
     Ok(build_listing(&dir))
 }
 
+/// 使っているアプリ1つ分。画面の一覧の1行になる
+#[derive(Debug, serde::Serialize)]
+pub struct Locker {
+    pid: u32,
+    app: String,
+    /// 実行ファイルのアイコン（data URI）。取れなければ null
+    icon: Option<String>,
+    /// 開いている場所。フォルダからの相対パスで、空文字はフォルダそのもの
+    items: Vec<String>,
+}
+
+/// フォルダとその中を開いているアプリの一覧。名前の変更や移動が IN_USE で
+/// 断られたときと、利用者が調べるよう頼んだときに画面が呼ぶ
+#[tauri::command]
+pub async fn find_lockers(state: State<'_, AppState>, path: String) -> Result<Vec<Locker>, String> {
+    let config = state.config.lock().unwrap().clone();
+    let dir = ensure_readable(Path::new(&path), &config)?;
+    Ok(lockers::find(&dir)
+        .into_iter()
+        .map(|h| Locker {
+            icon: h
+                .exe
+                .as_deref()
+                .and_then(|exe| crate::icons::data_uri(exe, false)),
+            pid: h.pid,
+            app: h.app,
+            items: h.items,
+        })
+        .collect())
+}
+
 #[tauri::command]
 pub async fn get_autostart(app: AppHandle) -> Result<bool, String> {
     app.autolaunch().is_enabled().map_err(|e| e.to_string())
@@ -1234,7 +1274,8 @@ mod tests {
 
         let dest = dir.path().join("dest");
         let err = move_dir(&src, &dest).unwrap_err();
-        assert!(err.contains("開いていないか"), "unexpected: {err}");
+        // 画面が使っているアプリの一覧を出せるよう、決まった印で返す
+        assert_eq!(err, IN_USE);
         // 元は無傷、移動先も一時フォルダも残らない
         assert_eq!(fs::read_to_string(src.join("open.txt")).unwrap(), "x");
         assert!(!dest.exists());
@@ -1260,7 +1301,8 @@ mod tests {
         let _held = fs::File::open(src.join("open.txt")).unwrap();
 
         let err = rename_folder(&src, "別名", "20260802_調査").unwrap_err();
-        assert!(err.contains("開いていないか"), "unexpected: {err}");
+        // 画面が使っているアプリの一覧を出せるよう、決まった印で返す
+        assert_eq!(err, IN_USE);
         assert!(src.exists());
     }
 
@@ -1319,7 +1361,8 @@ mod tests {
             ..Default::default()
         };
         let err = complete(&task, &config).unwrap_err();
-        assert!(err.contains("開いていないか"), "unexpected: {err}");
+        // 画面が使っているアプリの一覧を出せるよう、決まった印で返す
+        assert_eq!(err, IN_USE);
 
         // フォルダは作業側に残り、状態も完了日も動いていない
         assert!(task.exists());

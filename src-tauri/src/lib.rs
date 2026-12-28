@@ -4,6 +4,7 @@ mod explorer;
 mod export;
 mod icons;
 mod ids;
+mod lockers;
 mod model;
 mod ops;
 mod scan;
@@ -107,6 +108,7 @@ pub fn run() {
             ops::open_in_explorer,
             ops::open_entry,
             ops::list_folder,
+            ops::find_lockers,
             ops::get_autostart,
             ops::set_autostart,
             deeplink::take_pending_link,

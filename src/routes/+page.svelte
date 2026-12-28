@@ -4,7 +4,7 @@
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { ask, open as openDialog } from '@tauri-apps/plugin-dialog';
-  import { api, isConflict, saveErrorText } from '$lib/api';
+  import { api, isConflict, isInUse, saveErrorText } from '$lib/api';
   import { CardDrag } from '$lib/dnd.svelte';
   import { collectTags, filterTasks, hasTerms, matchHint, parseTerms } from '$lib/search';
   import { SEPARATOR, wantsNativeMenu, type MenuItem, type OpenMenu } from '$lib/menu';
@@ -21,6 +21,7 @@
   import Dashboard from '$lib/components/Dashboard.svelte';
   import ContextMenu from '$lib/components/ContextMenu.svelte';
   import CreateModal from '$lib/components/CreateModal.svelte';
+  import LockersDialog from '$lib/components/LockersDialog.svelte';
   import Onboarding from '$lib/components/Onboarding.svelte';
   import SettingsModal from '$lib/components/SettingsModal.svelte';
   import TopBar from '$lib/components/TopBar.svelte';
@@ -270,6 +271,31 @@
     return false;
   }
 
+  /**
+   * 使っているアプリの一覧。移動や名前の変更が「使用中」で断られたときに開き、
+   * 右クリックから調べるときにも使う。seq は、やり直しがまた断られたときに
+   * 開き直して一覧を取り直すための印
+   */
+  let lockView = $state<{
+    title: string;
+    path: string;
+    retry: (() => Promise<void>) | null;
+    seq: number;
+  } | null>(null);
+  let lockSeq = 0;
+  function showLockers(task: Task, title: string, retry: (() => Promise<void>) | null) {
+    lockView = { title, path: task.path, retry, seq: ++lockSeq };
+  }
+  /** 移動や名前の変更の失敗を伝える。開いているアプリのせいなら、その一覧を出す */
+  function failMove(e: unknown, task: Task, title: string, retry: () => Promise<void>) {
+    if (isInUse(e)) showLockers(task, title, retry);
+    else toast(String(e), 'error');
+  }
+  /** 断られた操作がやり直しで通ったら、一覧を閉じる */
+  function moveSucceeded() {
+    if (lockView?.retry) lockView = null;
+  }
+
   /** 最後に頼んだ読み直し。重なったときは、古い一覧で新しい一覧を戻さないようこれだけを使う */
   let latestRefresh: Promise<void> | undefined;
   let refreshSeq = 0;
@@ -369,6 +395,11 @@
     const items: MenuItem[] = [
       { label: 'エクスプローラーで開く', action: () => handleOpen(task) },
       { label: 'パスをコピー', action: () => handleCopyPath(task) },
+      // 名前を変えられないときに、先に原因を確かめる入口
+      {
+        label: '使っているアプリを調べる',
+        action: () => showLockers(task, `「${task.name}」を使っているアプリ`, null),
+      },
       SEPARATOR,
     ];
     if (task.archived) {
@@ -516,9 +547,14 @@
       } else {
         await api.setTaskMeta(task.path, { status });
       }
+      moveSucceeded();
       await refresh();
     } catch (e) {
-      toast(String(e), 'error');
+      const title =
+        status === 'done'
+          ? `「${task.name}」をアーカイブへ移動できません`
+          : `「${task.name}」を作業に戻せません`;
+      failMove(e, task, title, () => dropOn(task, status));
     }
   }
 
@@ -539,10 +575,11 @@
     try {
       const newPath = await api.completeTask(task.path);
       selectedPath = newPath;
+      moveSucceeded();
       await refresh();
       toast(`「${task.name}」をアーカイブへ移動しました`);
     } catch (e) {
-      toast(String(e), 'error');
+      failMove(e, task, `「${task.name}」をアーカイブへ移動できません`, () => handleComplete(task));
     }
   }
 
@@ -551,10 +588,11 @@
     try {
       const newPath = await api.reopenTask(task.path);
       selectedPath = newPath;
+      moveSucceeded();
       await refresh();
       toast(`「${task.name}」を作業ディレクトリへ戻しました`);
     } catch (e) {
-      toast(String(e), 'error');
+      failMove(e, task, `「${task.name}」を作業に戻せません`, () => handleReopen(task));
     }
   }
 
@@ -797,7 +835,7 @@
       selectedPath = back.path;
       toast(`「${t.name}」を作業に戻しました`);
     } catch (e) {
-      toast(String(e), 'error');
+      toast(saveErrorText(e), 'error');
     }
   }
 
@@ -981,6 +1019,11 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
+    // 使っているアプリの一覧を開いている間は、背後の一覧を動かさない。Esc はそれを閉じるだけ
+    if (lockView) {
+      if (e.key === 'Escape') lockView = null;
+      return;
+    }
     if (e.key === 'Escape') {
       if (showCreate) showCreate = false;
       // 設定の画面は、保存していない変更を確かめてから自分で閉じる
@@ -1042,9 +1085,10 @@
     try {
       const newPath = await api.renameTask(task.path, name);
       selectedPath = newPath;
+      moveSucceeded();
       await refresh();
     } catch (e) {
-      toast(String(e), 'error');
+      failMove(e, task, `「${task.name}」の名前を変更できません`, () => handleRename(task, name));
     }
   }
 
@@ -1053,13 +1097,20 @@
       `「${task.name}」をディープアーカイブへ移動します。\n移動後はアプリの表示・検索対象から外れます（フォルダをこのウィンドウにドロップすれば、作業として戻せます）。`,
       { title: 'ディープアーカイブ', kind: 'warning', okLabel: '移動する', cancelLabel: 'キャンセル' }
     );
-    if (!ok || !(await draftsSaved())) return;
+    if (!ok) return;
+    await deepArchiveOne(task);
+  }
+
+  /** 確かめたあとの移動。断られてやり直すときは、確かめ直さずにここから呼ぶ */
+  async function deepArchiveOne(task: Task) {
+    if (!(await draftsSaved())) return;
     try {
       await api.deepArchiveTask(task.path);
+      moveSucceeded();
       await refresh();
       toast(`「${task.name}」をディープアーカイブへ移動しました`);
     } catch (e) {
-      toast(String(e), 'error');
+      failMove(e, task, `「${task.name}」をディープアーカイブへ移せません`, () => deepArchiveOne(task));
     }
   }
 
@@ -1076,7 +1127,7 @@
         await api.deepArchiveTask(t.path);
         moved++;
       } catch (e) {
-        toast(String(e), 'error');
+        toast(saveErrorText(e), 'error');
       }
     }
     await refresh();
@@ -1097,7 +1148,7 @@
         await api.importTask(p);
         imported++;
       } catch (e) {
-        toast(String(e), 'error');
+        toast(saveErrorText(e), 'error');
       }
     }
     await refresh();
@@ -1322,6 +1373,17 @@
     oncreate={handleCreate}
     onclose={() => (showCreate = false)}
   />
+{/if}
+
+{#if lockView}
+  {#key lockView.seq}
+    <LockersDialog
+      title={lockView.title}
+      path={lockView.path}
+      onretry={lockView.retry}
+      onclose={() => (lockView = null)}
+    />
+  {/key}
 {/if}
 
 {#if showSettings && config}

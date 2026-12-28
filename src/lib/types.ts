@@ -170,3 +170,14 @@ export type LinkCommand = { kind: 'open'; id: string } | { kind: 'search'; q: st
 export type PendingLink =
   | { result: 'accepted'; command: LinkCommand }
   | { result: 'rejected'; reason: string };
+
+/** フォルダやその中を開いているアプリ1つ分。名前を変えられないときの一覧の1行 */
+export interface Locker {
+  pid: number;
+  /** 実行ファイルの説明（「Microsoft Excel」など）。無ければファイル名 */
+  app: string;
+  /** 実行ファイルのアイコン（data URI）。取れなければ null */
+  icon: string | null;
+  /** 開いている場所。フォルダからの相対パスで、空文字はフォルダそのもの */
+  items: string[];
+}
