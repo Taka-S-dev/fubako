@@ -333,7 +333,7 @@
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 12.5px;
+    font-size: 13px;
   }
   thead th {
     position: sticky;
@@ -350,7 +350,7 @@
     border: none;
     background: none;
     padding: 9px 12px;
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 600;
     color: var(--ink-2);
     white-space: nowrap;
@@ -360,7 +360,7 @@
   }
   .th-plain {
     padding: 9px 12px;
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 600;
     color: var(--ink-2);
   }
@@ -472,13 +472,13 @@
   }
   .dim {
     color: var(--ink-3);
-    font-size: 11.5px;
+    font-size: 12px;
   }
   .st {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--ink-2);
   }
   .st-dot {
@@ -501,7 +501,7 @@
     border-radius: 99px;
     background: var(--orange-soft);
     color: var(--orange);
-    font-size: 10px;
+    font-size: 11px;
   }
   /* 放置と同じ位置に添えるが、意図して止めている状態なので警告色にしない */
   .hold-mini {
@@ -511,7 +511,7 @@
     border-radius: 99px;
     background: var(--slate-soft);
     color: var(--slate);
-    font-size: 10px;
+    font-size: 11px;
     /* 選択行の地と近い色なので、縁で形を残す */
     box-shadow: inset 0 0 0 1px var(--line-strong);
   }
@@ -548,7 +548,7 @@
     color: var(--ink-2);
     padding: 0 6px;
     border-radius: 4px;
-    font-size: 10.5px;
+    font-size: 11px;
     margin-right: 4px;
   }
   .tag.more {

@@ -2135,7 +2135,7 @@
     padding-top: 7px;
   }
   .label {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--ink-2);
   }
   textarea.field {
