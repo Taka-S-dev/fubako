@@ -113,7 +113,8 @@ fn to_rfc3339(t: SystemTime) -> Option<String> {
 
 /// フォルダ内で最も新しい更新日時を探す（放置検出用）。
 /// 深さ・件数に上限を設けてスキャンコストを抑える。.todo.json は
-/// アプリ自身の書き込みで更新されるため作業実績には数えない。
+/// アプリ自身の書き込みで更新されるため作業実績には数えない。書き換えの途中に
+/// 一瞬だけできる一時ファイル（.todo.json.tmp など）も同じく数えない
 fn newest_mtime(dir: &Path, depth: u32, budget: &mut u32) -> Option<SystemTime> {
     if *budget == 0 {
         return None;
@@ -128,7 +129,7 @@ fn newest_mtime(dir: &Path, depth: u32, budget: &mut u32) -> Option<SystemTime> 
         }
         *budget -= 1;
         let name = entry.file_name().to_string_lossy().to_string();
-        if name == META_FILE {
+        if name.starts_with(META_FILE) {
             continue;
         }
         let Ok(meta) = entry.metadata() else { continue };
@@ -198,9 +199,14 @@ pub fn scan_task(dir: &Path, archived: bool, stale_days: u32) -> Option<Task> {
     let file_count = collect_names(dir, "", 0, &mut file_names);
 
     let mut budget: u32 = 1000;
-    let last_activity_time = newest_mtime(dir, 2, &mut budget)
-        .or_else(|| fs::metadata(dir).ok().and_then(|m| m.modified().ok()));
+    let content_time = newest_mtime(dir, 2, &mut budget);
+    // 中が空のときはフォルダ自身の時刻で代える。放置の判定には何かしらの時刻が要る
+    let last_activity_time =
+        content_time.or_else(|| fs::metadata(dir).ok().and_then(|m| m.modified().ok()));
     let last_activity = last_activity_time.and_then(to_rfc3339);
+    // 要約が古いかの判定には、中のファイルの時刻だけを使う。フォルダ自身の時刻は
+    // .todo.json を書き換えるだけで進むので、要約を書いた直後に古いと見なしてしまう
+    let content_changed_at = content_time.and_then(to_rfc3339);
 
     // 保留中は「放置」に数えない。手を止めているのは意図であって放置ではなく、
     // ここを分けないと手の打ちようがない警告が溜まって放置検出そのものが見られなくなる
@@ -296,8 +302,12 @@ pub fn scan_task(dir: &Path, archived: bool, stale_days: u32) -> Option<Task> {
         completed_at: meta.completed_at,
         on_hold_since: meta.on_hold_since,
         links: meta.links,
+        summary: meta.summary,
+        summary_at: meta.summary_at,
+        previous_name: meta.previous_names.last().map(|p| p.name.clone()),
         meta_rev,
         last_activity,
+        content_changed_at,
         file_count,
         file_names,
         stale,
@@ -751,5 +761,47 @@ mod tests {
         // 設定されていなければ何も読まない
         let (none, capped) = scan_deep(&AppConfig::default(), 100);
         assert!(none.is_empty() && !capped);
+    }
+
+    // 要約や名前の記録は外の道具が書く。Fubako が保存しても消えず、知らない欄も残る
+    #[test]
+    fn summary_fields_survive_a_save_by_fubako() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join(META_FILE),
+            r#"{"v":1,"summary":"見積の比較。関連メール: 見積のご相談（佐藤、12/20）","summary_at":"2026-12-20T10:00:00+09:00","previous_names":[{"name":"test","at":"2026-12-19T09:00:00+09:00"}],"reviewed_at":"2026-12-20T10:00:00+09:00"}"#,
+        )
+        .unwrap();
+        let (mut meta, _) = load_meta(dir.path()).unwrap();
+        meta.memo = "画面で書いた補足".into();
+        write_meta(dir.path(), &meta).unwrap();
+
+        let raw = fs::read_to_string(dir.path().join(META_FILE)).unwrap();
+        let back: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(
+            back["summary"],
+            "見積の比較。関連メール: 見積のご相談（佐藤、12/20）"
+        );
+        assert_eq!(back["previous_names"][0]["name"], "test");
+        assert_eq!(back["reviewed_at"], "2026-12-20T10:00:00+09:00");
+        let task = scan_task(dir.path(), false, 30).unwrap();
+        assert_eq!(task.previous_name.as_deref(), Some("test"));
+        assert!(task.summary.starts_with("見積の比較"));
+    }
+
+    // 書き換えの途中に一瞬できる一時ファイルは、作業の更新に数えない。
+    // 数えると、要約を書いた直後に「要約の後に更新された」と見なしてしまう
+    #[test]
+    fn temporary_meta_files_do_not_count_as_activity() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.txt"), "x").unwrap();
+        let before = scan_task(dir.path(), false, 30).unwrap().last_activity;
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        fs::write(dir.path().join(".todo.json.tmp"), "{}").unwrap();
+        fs::write(dir.path().join(".todo.json.1234.tmp"), "{}").unwrap();
+        assert_eq!(
+            scan_task(dir.path(), false, 30).unwrap().last_activity,
+            before
+        );
     }
 }

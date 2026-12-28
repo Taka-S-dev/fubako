@@ -255,6 +255,13 @@
     if (e.key === 'Escape') renaming = false;
   }
 
+  /** 要約を書いたあとに中のファイルが更新されていれば、要約は古いかもしれない */
+  const summaryOutdated = $derived(
+    !!task.summary_at &&
+      !!task.content_changed_at &&
+      new Date(task.content_changed_at).getTime() > new Date(task.summary_at).getTime()
+  );
+
   const dirty = $derived(Object.keys(changedFields({ status, due, memo }, synced)).length > 0);
 
   // 打つ手が止まったら保存する
@@ -657,6 +664,10 @@
           </svg>
         </button>
       </h2>
+      <!-- 名前を変えたあとも、前の名前で覚えていれば探し当てられるように -->
+      {#if task.previous_name}
+        <p class="previous-name" title="名前を変える前の名前">元の名前: {task.previous_name}</p>
+      {/if}
     {/if}
     <div class="actions">
       <button class="btn" onclick={() => onopen(task)}>エクスプローラーで開く</button>
@@ -845,6 +856,22 @@
       <div class="row">
         <span class="label">期限</span>
         <span>{task.due.replaceAll('-', '/')}</span>
+      </div>
+    {/if}
+    <!-- 中身を読んだほかの道具が書いた要約。自分で書く補足とは分け、上に置いて先に読ませる -->
+    {#if task.summary}
+      <div class="row summary-row">
+        <span class="label">要約</span>
+        <div class="summary">
+          <p class="summary-text">{task.summary}</p>
+          {#if task.summary_at}
+            <p class="summary-meta">
+              {fmtDateTime(task.summary_at)} の要約{#if summaryOutdated}<span class="outdated"
+                  >・そのあとファイルが更新されています</span
+                >{/if}
+            </p>
+          {/if}
+        </div>
       </div>
     {/if}
     <div class="row memo-row">
@@ -1225,6 +1252,38 @@
   .rename-hint {
     font-size: 10.5px;
     color: var(--ink-3);
+  }
+  .previous-name {
+    margin: -6px 0 10px;
+    font-size: 11px;
+    color: var(--ink-3);
+  }
+  .row.summary-row {
+    align-items: start;
+  }
+  .row.summary-row .label {
+    padding-top: 2px;
+  }
+  .summary {
+    min-width: 0;
+  }
+  /* 要約は読むためのもの。長くても欄の中でスクロールし、下の補足を押し出さない */
+  .summary-text {
+    margin: 0;
+    max-height: 12lh;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .summary-meta {
+    margin: 4px 0 0;
+    font-size: 10.5px;
+    color: var(--ink-3);
+  }
+  .outdated {
+    color: var(--manila-ink);
   }
   .actions {
     display: flex;

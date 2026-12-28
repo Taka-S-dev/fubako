@@ -118,9 +118,29 @@ pub struct TaskMeta {
     pub on_hold_since: Option<String>,
     #[serde(default)]
     pub links: Vec<TaskLink>,
+    /// 作業の要約。中身を読んだほかの道具（エージェントなど）が書く。
+    /// Fubako は表示と検索に使うだけで、自分では書かない
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    /// 要約を書いた日時。これより後にファイルが更新されていれば、要約は古いかもしれない
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary_at: Option<String>,
+    /// 名前を変える前の名前。古いものから順に並ぶ。元に戻したいときの手がかり
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub previous_names: Vec<PreviousName>,
     /// ほかのツールが足した項目。Fubako は使わないが、書き戻すときに消さない
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+/// 名前を変える前の名前1つ分
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PreviousName {
+    /// 日付を除いた作業名
+    pub name: String,
+    /// 変えた日時
+    #[serde(default)]
+    pub at: Option<String>,
 }
 
 impl Default for TaskMeta {
@@ -139,6 +159,9 @@ impl Default for TaskMeta {
             completed_at: None,
             on_hold_since: None,
             links: Vec::new(),
+            summary: String::new(),
+            summary_at: None,
+            previous_names: Vec::new(),
             extra: serde_json::Map::new(),
         }
     }
@@ -171,10 +194,17 @@ pub struct Task {
     pub completed_at: Option<String>,
     pub on_hold_since: Option<String>,
     pub links: Vec<TaskLink>,
+    /// ほかの道具が書いた要約。無ければ空
+    pub summary: String,
+    pub summary_at: Option<String>,
+    /// 直前の名前。名前を変えたことが無ければ None
+    pub previous_name: Option<String>,
     /// 読んだときの .todo.json の中身から作った指紋。保存のときに返してもらい、
     /// その間にほかで書き換えられていないかを確かめる
     pub meta_rev: String,
     pub last_activity: Option<String>,
+    /// 中のファイルが最後に更新された日時。中が空なら None（last_activity と違い、フォルダ自身の時刻で代えない）
+    pub content_changed_at: Option<String>,
     /// フォルダ直下の項目数
     pub file_count: usize,
     /// 検索用のファイル・フォルダ名。サブフォルダの中も `資料\仕様書.xlsx` の形で含む

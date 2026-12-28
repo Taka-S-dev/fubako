@@ -35,9 +35,13 @@ function task(over: Partial<Task>): Task {
     completed_at: null,
     on_hold_since: null,
     links: [],
+    summary: '',
+    summary_at: null,
+    previous_name: null,
     meta_rev: "none",
     id: null,
     last_activity: null,
+    content_changed_at: null,
     file_count: 0,
     file_names: [],
     stale: false,
@@ -242,5 +246,13 @@ describe('matchHint と並べきれないタグ', () => {
   it('一致したタグは先頭に並ぶので、ほかの場所を一致箇所として挙げない', () => {
     const t = task({ tags: ['a', 'b', 'c', 'd', 'sasasa'], memo: 'sasasa のメモ' });
     expect(matchHint(t, parseTerms('sasasa'))).toBeNull();
+  });
+});
+
+describe('要約', () => {
+  it('要約に書かれた言葉でも探せて、一致した場所は要約と伝える', () => {
+    const t = task({ summary: '見積の比較。関連メール: 見積のご相談（佐藤、12/20）' });
+    expect(filterTasks([t], parseTerms('ご相談'))).toHaveLength(1);
+    expect(matchHint(t, parseTerms('ご相談'))).toBe('要約');
   });
 });

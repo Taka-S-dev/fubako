@@ -528,6 +528,9 @@ pub async fn rename_task(
         .to_string_lossy()
         .to_string();
     let dest = rename_folder(&src, &name, &current)?;
+    if dest != src {
+        record_previous_name(&dest, &current);
+    }
     let new_name = dest.file_name().ok_or("フォルダ名を取得できません")?;
     // canonicalize は Windows で `\\?\` 付きの表記を返す。一覧側のパスは
     // 正規化前の表記なので、呼び出し元と同じ形に戻さないと選択が外れる
@@ -883,6 +886,20 @@ pub async fn list_folder(
     let config = state.config.lock().unwrap().clone();
     let dir = ensure_readable(Path::new(&path), &config)?;
     Ok(build_listing(&dir))
+}
+
+/// 名前を変えたあとに、変える前の名前を .todo.json に残す。元に戻すときの手がかりで、
+/// 外の道具が名前を変えたときと同じ形で残す。読めない記録には書かない（中身を失うため）。
+/// 書けなくても名前の変更そのものは済んでいるので、失敗は黙って見送る
+fn record_previous_name(dir: &Path, old_folder: &str) {
+    let Ok((mut meta, _)) = scan::load_meta(dir) else {
+        return;
+    };
+    meta.previous_names.push(crate::model::PreviousName {
+        name: scan::parse_folder_name(old_folder).1,
+        at: Some(Local::now().to_rfc3339()),
+    });
+    let _ = scan::write_meta(dir, &meta);
 }
 
 /// 使っているアプリ1つ分。画面の一覧の1行になる
@@ -1492,5 +1509,28 @@ mod tests {
             fs::read_to_string(dir.path().join(META_FILE)).unwrap(),
             "{ 途中"
         );
+    }
+
+    // 名前を変えたら、元に戻すときの手がかりとして前の名前を残す。ほかの欄は変えない
+    #[test]
+    fn renaming_records_the_previous_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("20260802_test");
+        fs::create_dir_all(&src).unwrap();
+        scan::write_meta(
+            &src,
+            &TaskMeta {
+                summary: "見積の比較".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let dest = rename_folder(&src, "見積の比較", "20260802_test").unwrap();
+        record_previous_name(&dest, "20260802_test");
+        let (meta, _) = scan::load_meta(&dest).unwrap();
+        assert_eq!(meta.previous_names.len(), 1);
+        assert_eq!(meta.previous_names[0].name, "test");
+        assert!(meta.previous_names[0].at.is_some());
+        assert_eq!(meta.summary, "見積の比較");
     }
 }

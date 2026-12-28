@@ -55,9 +55,17 @@ export interface Task {
   /** 保留を始めた日時。null なら保留していない */
   on_hold_since: string | null;
   links: TaskLink[];
+  /** ほかの道具（中身を読んだエージェントなど）が書いた要約。無ければ空 */
+  summary: string;
+  /** 要約を書いた日時 */
+  summary_at: string | null;
+  /** 直前の名前。名前を変えたことが無ければ null */
+  previous_name: string | null;
   /** 読んだときの .todo.json の指紋。保存のときに baseRev として返す */
   meta_rev: string;
   last_activity: string | null;
+  /** 中のファイルが最後に更新された日時。中が空なら null */
+  content_changed_at: string | null;
   file_count: number;
   file_names: string[];
   stale: boolean;
