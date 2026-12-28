@@ -218,6 +218,7 @@ npm run tauri build  # インストーラー作成 (src-tauri/target/release/bun
 | `summary` | `string` | 要約。中身を読んだほかの道具（エージェントなど）が書く。Fubako は詳細の補足の上に出し、検索にも使うが、自分では書かない |
 | `summary_at` | `string` | 要約を書いた日時（RFC 3339）。これより後に中のファイルが更新されていれば、Fubako は「そのあとファイルが更新されています」と添える |
 | `previous_names` | `{ name, at }[]` | 名前を変える前の作業名（日付を除いた部分）と、変えた日時。古いものから順に並ぶ。Fubako の画面で変えたときも残す |
+| `reviewed_at` | `string` | このままでよいと確かめた日時。下のスクリプトの `-NeedsReview` が使う |
 
 `v` は項目の意味を変えるときだけ上げ、項目を足すだけなら上げません。Fubako は自分より新しい版の
 ファイルを書き換えません。
@@ -241,8 +242,8 @@ npm run tauri build  # インストーラー作成 (src-tauri/target/release/bun
 
 ### ほかの道具から使う（`tools/fubako-tasks.ps1`）
 
-アプリを開かずに作業を探して読むための PowerShell スクリプトです。スクリプトやコマンドを実行できる
-AI エージェント、タスクスケジューラー、ほかのアプリから使えます。Windows PowerShell 5.1 で動き、
+アプリを開かずに作業を探して読み、要約を書き、名前を変えるための PowerShell スクリプトです。スクリプトや
+コマンドを実行できる AI エージェント、タスクスケジューラー、ほかのアプリから使えます。Windows PowerShell 5.1 で動き、
 設定は Fubako と同じ `%APPDATA%\Fubako\config.json` から読みます。
 
 Fubako は起動のたびに、このスクリプトを設定の隣の `%APPDATA%\Fubako\tools\fubako-tasks.ps1` に置きます。
@@ -265,14 +266,44 @@ powershell -NoProfile -ExecutionPolicy Bypass -File fubako-tasks.ps1 -Create -Na
 # Fubako の画面でその作業を開く／画面の検索欄に言葉を入れる（下の fubako:// のリンクを開く）
 powershell -NoProfile -ExecutionPolicy Bypass -File fubako-tasks.ps1 -OpenInApp 1a2b3c4d
 powershell -NoProfile -ExecutionPolicy Bypass -File fubako-tasks.ps1 -SearchInApp "見積 #調査"
+
+# 整理が要る作業を、理由（review_reasons）つきで出す
+powershell -NoProfile -ExecutionPolicy Bypass -File fubako-tasks.ps1 -NeedsReview -Json
+
+# 要約を書く（複数行は -TextFile で渡す。-Clear で消す）
+powershell -NoProfile -ExecutionPolicy Bypass -File fubako-tasks.ps1 -SetSummary 1a2b3c4d -TextFile summary.txt
+
+# 名前を変える。-WhatIf で変えたあとの名前だけを見る
+powershell -NoProfile -ExecutionPolicy Bypass -File fubako-tasks.ps1 -Rename 1a2b3c4d -NewName 見積の比較 -WhatIf
+
+# このままでよいと確かめた印を付ける（中身が変わるまで -NeedsReview に出ない）
+powershell -NoProfile -ExecutionPolicy Bypass -File fubako-tasks.ps1 -MarkReviewed 1a2b3c4d
 ```
+
+**フォルダの中身を読む道具（エージェントなど）と組み合わせる**ことを想定しています。中身を読んで何の作業かを
+判断し、要約や名前を考えるのは呼ぶ側で、このスクリプトは書き戻しを Fubako と同じ決まりで行います。
+
+- `-NeedsReview` は、中身を読まずに決められる条件だけで判断します。理由は `no_summary`（要約なし）・
+  `summary_outdated`（要約のあとに中のファイルが更新された）・`generic_name`（「新しいフォルダー」「test」
+  「無題」や日付だけの名前など）・`no_clues`（補足もタグもやることも参照も無い）です。`-MarkReviewed` を
+  付けた作業は、中のファイルが変わるまで出ません
+- `-SetSummary` は `summary` と `summary_at` だけを書きます。関連するメールの件名などを要約に書いておけば、
+  Fubako の検索で引けます
+- `-Rename` は Fubako の画面と同じく、先頭の日付を残し、使えない文字を `_` にし、同じ名前の作業があれば
+  変えません。変える前の名前は `previous_names` に残ります。フォルダや中のファイルが開かれていて変えられない
+  ときは `IN_USE` で終わります（Fubako でカードを右クリックし「使っているアプリを調べる」で確かめられます）
+- 作業の移動・完了・削除はできません。取り消しにくい操作は、Fubako の画面で行います
 
 - `-Json` を付けると、プログラム向けに JSON で出します（1件でも配列）。項目は `id`・`name`・`path`・
   `location`（`work` / `archive` / `deep_archive`）・`status`・`due`・`days_until_due`・`checklist_open`・
   `idle_days`・`stale` などです
-- 今ある `.todo.json` は書き換えません。期限ややることを変えるのは Fubako の画面で行います。
-  書き換えを Fubako だけにしておけば、画面で開いている内容とぶつかりません
-- 終了コードは 0 = 成功、1 = 失敗、2 = `-Id` や `-OpenInApp` で見つからない、です
+- 今ある `.todo.json` で書き換えるのは、`summary`・`summary_at`・`reviewed_at`・`previous_names` だけです。
+  ほかの欄（知らない欄も）はそのまま残します。期限ややることを変えるのは Fubako の画面で行います
+- 書くときは、一時ファイルに書き切ってから差し替えます。読んだあとにほかで書き換えられていれば、書かずに
+  `CONFLICT` で終わります。Fubako の画面で同じ作業を開いていても、画面は書き換えに気づいて読み直します
+- 書き換えられるのは作業ディレクトリとアーカイブの作業だけで、ディープアーカイブは読むだけです
+- 終了コードは 0 = 成功、1 = 失敗、2 = id で見つからない、3 = `CONFLICT`、4 = `IN_USE` です。
+  3 と 4 では、標準エラーの先頭に `CONFLICT:` / `IN_USE:` と出します
 - `-OpenInApp` と `-SearchInApp` は、Fubako の設定で「fubako:// のリンクを受け付ける」をオンにしたときだけ使えます。
   `-WhatIf` を付けると、開くリンクを見せるだけで開きません
 - 詳しい引数は `Get-Help .\fubako-tasks.ps1 -Detailed` で見られます

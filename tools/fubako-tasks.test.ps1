@@ -101,6 +101,86 @@ try {
     Assert ($again.code -eq 1 -and $again.text -match '既にあります') '同じ名前の作業がある日は作らない'
     Assert ((Invoke-Tasks @('-Create', '-Name', 'x', '-Due', '来週')).code -eq 1) '読めない期限では作らない'
 
+    # 整理が要る作業を、理由つきで出す
+    Write-Meta (Join-Path $work '20261105_新しいフォルダー') '{"id":"ffff0000-0000-4000-8000-000000000006","status":"backlog"}'
+    Write-Meta (Join-Path $work '20261106_abc') '{"id":"ffff1111-0000-4000-8000-000000000007","status":"backlog","tags":["一つ"],"links":[{"url":"https://example.com/a","label":"x","mytool":1}]}'
+    $review = Invoke-Json @('-NeedsReview')
+    $vague = @($review | Where-Object { $_.name -eq '新しいフォルダー' })[0]
+    Assert ($vague -and ($vague.review_reasons -contains 'no_summary') -and ($vague.review_reasons -contains 'generic_name') -and ($vague.review_reasons -contains 'no_clues')) '-NeedsReview は要約なし・名前があいまい・手がかりなしを理由として出す'
+    $issue = @($review | Where-Object { $_.name -eq '障害調査' })[0]
+    Assert ($issue -and @($issue.review_reasons).Count -eq 1 -and $issue.review_reasons[0] -eq 'no_summary') '補足ややることがある作業の理由は要約なしだけ'
+    Assert (@($review | Where-Object { $_.name -eq '壊れた' }).Count -eq 0) '読めない記録は整理の対象に出さない'
+
+    # 要約を書く。ほかの欄は変えない
+    $issueMeta = Join-Path $work '20261101_障害調査\.todo.json'
+    $set = Invoke-Json @('-SetSummary', 'aaaaaaaa', '-Text', 'ログの調査。関連メール: 障害のご報告（佐藤、12/20）')
+    $m = Get-Content -LiteralPath $issueMeta -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert ($m.summary -eq 'ログの調査。関連メール: 障害のご報告（佐藤、12/20）' -and $m.summary_at -and $set[0].summary_at -eq $m.summary_at) '-SetSummary は要約と書いた日時を残す'
+    Assert ($m.id -eq 'aaaaaaaa-0000-4000-8000-000000000001' -and $m.memo -eq 'ログを見る' -and @($m.checklist).Count -eq 2 -and $m.checklist[0].text -eq '再現' -and $m.checklist[0].done -eq $true -and $m.mytool.x -eq 1) '要約を書いても、やることや知らない欄はそのまま残る'
+    Assert (@((Invoke-Json @('-NeedsReview')) | Where-Object { $_.name -eq '障害調査' }).Count -eq 0) '要約を書けば整理の対象から外れる'
+    $single = Join-Path $work '20261106_abc\.todo.json'
+    Invoke-Json @('-SetSummary', 'ffff1111', '-Text', '一行') | Out-Null
+    $raw = [IO.File]::ReadAllText($single, $utf8)
+    $sm = $raw | ConvertFrom-Json
+    Assert (($sm.tags -is [array]) -and @($sm.tags).Count -eq 1 -and ($sm.links -is [array]) -and $sm.links[0].mytool -eq 1) '要素が1つの配列も配列のまま書き戻す（PowerShell 5.1 の癖に負けない）'
+    Assert (@(Get-ChildItem -LiteralPath (Join-Path $work '20261106_abc') -Force | Where-Object { $_.Name -like '.todo.json.*' }).Count -eq 0) '一時ファイルを残さない'
+
+    # 要約のあとにファイルが増えたら、要約が古いと知らせる
+    $later = Join-Path $work '20261101_障害調査\追加の資料.txt'
+    [IO.File]::WriteAllText($later, 'x', $utf8)
+    (Get-Item -LiteralPath $later).LastWriteTime = (Get-Date).AddMinutes(5)
+    $stale = @((Invoke-Json @('-NeedsReview')) | Where-Object { $_.name -eq '障害調査' })[0]
+    Assert ($stale -and ($stale.review_reasons -contains 'summary_outdated')) '要約のあとに更新されたファイルがあれば summary_outdated を出す'
+
+    # 複数行の要約はファイルで渡す。空にすると消える
+    $textFile = Join-Path $tmp 'summary.txt'
+    [IO.File]::WriteAllText($textFile, "1行目`n- 要点", $utf8)
+    Invoke-Json @('-SetSummary', 'ffff1111', '-TextFile', $textFile) | Out-Null
+    Assert ((Get-Content -LiteralPath $single -Raw -Encoding UTF8 | ConvertFrom-Json).summary -eq "1行目`n- 要点") '-TextFile で複数行の要約を渡せる'
+    [IO.File]::WriteAllText($textFile, "1行目`r`n2行目`r`r`n3行目", $utf8)
+    Invoke-Json @('-SetSummary', 'ffff1111', '-TextFile', $textFile) | Out-Null
+    Assert ((Get-Content -LiteralPath $single -Raw -Encoding UTF8 | ConvertFrom-Json).summary -eq "1行目`n2行目`n`n3行目") 'Windows の改行（\r\n）は \n にそろえて書く'
+    Invoke-Json @('-SetSummary', 'ffff1111', '-Clear') | Out-Null
+    $cleared = Get-Content -LiteralPath $single -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert (-not $cleared.summary -and $null -eq $cleared.summary_at) '-Clear で要約を消す'
+    Assert ((Invoke-Tasks @('-SetSummary', 'ffff1111')).code -eq 1) '本文が無ければ断る'
+    $deepSet = Invoke-Tasks @('-SetSummary', 'eeeeeeee', '-Text', 'x')
+    Assert ($deepSet.code -eq 1 -and $deepSet.text -match 'ディープアーカイブ') 'ディープアーカイブの作業は書き換えない'
+    Assert ((Invoke-Tasks @('-SetSummary', 'ffffffff', '-Text', 'x')).code -eq 2) '見つからない id は終了コード 2'
+
+    # 名前を変える
+    $plan = Invoke-Json @('-Rename', 'ffff0000', '-NewName', '見積:比較', '-WhatIf')
+    Assert ($plan[0].to -eq '20261105_見積_比較' -and -not $plan[0].renamed -and (Test-Path -LiteralPath (Join-Path $work '20261105_新しいフォルダー'))) '-WhatIf は日付を残した新しい名前を見せるだけで変えない'
+    $renamed = Invoke-Json @('-Rename', 'ffff0000', '-NewName', '見積:比較')
+    $newDir = Join-Path $work '20261105_見積_比較'
+    $rm = Get-Content -LiteralPath (Join-Path $newDir '.todo.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert ($renamed[0].renamed -and (Test-Path -LiteralPath $newDir) -and -not (Test-Path -LiteralPath (Join-Path $work '20261105_新しいフォルダー'))) '-Rename は先頭の日付を残して名前を変える'
+    Assert ($rm.id -eq 'ffff0000-0000-4000-8000-000000000006' -and @($rm.previous_names).Count -eq 1 -and $rm.previous_names[0].name -eq '新しいフォルダー' -and $rm.previous_names[0].at) '前の名前と変えた日時を残す'
+    $same = Invoke-Tasks @('-Rename', 'ffff0000', '-NewName', '見積_比較')
+    Assert ($same.code -eq 0 -and $same.text -match '変わりません') '同じ名前なら何もしない'
+    # 同じ日付の作業が既にあれば、フォルダ名がぶつかるので変えない
+    New-Item -ItemType Directory -Force -Path (Join-Path $work '20261105_先客') | Out-Null
+    $clash = Invoke-Tasks @('-Rename', 'ffff0000', '-NewName', '先客')
+    Assert ($clash.code -eq 1 -and $clash.text -match '既にあります' -and (Test-Path -LiteralPath $newDir)) '別の作業と同じ名前にはしない'
+    Remove-Item -LiteralPath (Join-Path $work '20261105_先客') -Recurse -Force
+    $case = Invoke-Json @('-Rename', 'ffff1111', '-NewName', 'ABC')
+    Assert ($case[0].renamed -and (Get-Item -LiteralPath (Join-Path $work '20261106_ABC')).Name -ceq '20261106_ABC') '大文字小文字だけの変更もできる'
+    # 開いたまま押さえるのは中の別のファイル。.todo.json を押さえると記録そのものが読めなくなる
+    [IO.File]::WriteAllText((Join-Path $newDir '見積.xlsx'), 'x', $utf8)
+    $held = [IO.File]::Open((Join-Path $newDir '見積.xlsx'), 'Open', 'Read', 'None')
+    try {
+        $busy = Invoke-Tasks @('-Rename', 'ffff0000', '-NewName', '別の名前')
+        Assert ($busy.code -eq 4 -and $busy.text -match 'IN_USE' -and (Test-Path -LiteralPath $newDir)) '中のファイルが開かれていれば IN_USE（終了コード 4）で断り、元のまま残す'
+    } finally { $held.Dispose() }
+
+    # このままでよいと確かめた印
+    Invoke-Json @('-MarkReviewed', 'ffff1111') | Out-Null
+    Assert (@((Invoke-Json @('-NeedsReview')) | Where-Object { $_.id -like 'ffff1111*' }).Count -eq 0) '-MarkReviewed を付けると整理の対象から外れる'
+    $touch = Join-Path $work '20261106_ABC\新しい資料.txt'
+    [IO.File]::WriteAllText($touch, 'x', $utf8)
+    (Get-Item -LiteralPath $touch).LastWriteTime = (Get-Date).AddMinutes(5)
+    Assert (@((Invoke-Json @('-NeedsReview')) | Where-Object { $_.id -like 'ffff1111*' }).Count -eq 1) '確かめたあとに中身が変われば、また整理の対象に出る'
+
     # 画面を動かすリンク（-WhatIf で組み立てだけを見る）
     $open = Invoke-Tasks @('-OpenInApp', 'aaaaaaaa', '-WhatIf')
     Assert ($open.code -eq 0 -and $open.text -match 'fubako://open\?id=aaaaaaaa-0000-4000-8000-000000000001') '-OpenInApp は id の先頭から作業を引き、全体の id でリンクを組む'
