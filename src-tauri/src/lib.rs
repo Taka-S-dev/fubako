@@ -12,6 +12,7 @@ mod tools;
 mod tray;
 mod watch;
 mod window;
+mod winicon;
 
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
@@ -71,6 +72,9 @@ pub fn run() {
             watch::restart(app.handle(), &cfg);
             tray::setup(app)?;
             let win = window::create(app)?;
+            if let Ok(hwnd) = win.hwnd() {
+                winicon::apply(hwnd.0);
+            }
             ops::apply_display_name(app.handle(), &cfg);
             if let Some(state) = cfg.window {
                 window::restore(&win, &state);
@@ -85,6 +89,11 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::ScaleFactorChanged { .. } = event {
+                if let Ok(hwnd) = window.hwnd() {
+                    winicon::apply(hwnd.0);
+                }
+            }
             // 閉じる = トレイへ格納。終了はトレイメニューから
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let _ = window.hide();

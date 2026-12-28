@@ -32,16 +32,19 @@ url = "2"
 # fubako:// のリンクの登録。設定で有効にしたときだけ、今の利用者の分に書く
 windows-registry = "0.5"
 # エクスプローラーのウィンドウ列挙と、シェルのファイルアイコン取得に使う。
-# 名前を変えられないときに、フォルダを開いているアプリを探すのにも使う
+# 名前を変えられないときに、フォルダを開いているアプリを探すのにも使う。
+# ウィンドウのアイコンを画面の拡大率に合う大きさで読み直すのにも使う
 windows = { version = "0.61", features = [
     "Wdk_System_SystemInformation",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
+    "Win32_System_LibraryLoader",
     "Win32_System_Ole",
     "Win32_System_Threading",
     "Win32_System_Variant",
+    "Win32_UI_HiDpi",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
