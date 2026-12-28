@@ -375,11 +375,13 @@
   tbody tr:hover {
     background: var(--surface-2);
   }
-  /* 選択は色味の無い面で示す。マニラは一括操作の印に取っておく。
-     暗い地ではマニラの薄色が茶色く濁り、選んだ行が汚れて見える */
+  /* 選択は色味の無い面と左端の線で示す。マニラの線は一括操作の印に取っておく。
+     暗い地ではマニラの薄色が茶色く濁り、選んだ行が汚れて見える。
+     面だけではマウスを載せた行と見分けにくいので、線を添える */
   tbody tr.selected,
   tbody tr.selected:hover {
-    background: var(--slate-soft);
+    background: var(--row-selected);
+    box-shadow: inset 3px 0 0 var(--ink-2);
   }
   /* 一括操作の対象。行では地の色が選択と同じになってしまうため、左端に帯を出す */
   tbody tr.marked {
@@ -510,7 +512,7 @@
     background: var(--slate-soft);
     color: var(--slate);
     font-size: 10px;
-    /* 選択行の地と同じ色なので、縁で形を残す */
+    /* 選択行の地と近い色なので、縁で形を残す */
     box-shadow: inset 0 0 0 1px var(--line-strong);
   }
   .mini-bar-wrap {
@@ -526,7 +528,7 @@
     background: var(--slate-soft);
     overflow: hidden;
   }
-  /* 選択行の地は溝と同じ色なので、溝を一段濃くして長さを読めるようにする */
+  /* 選択行の地は溝と近い色なので、溝を一段濃くして長さを読めるようにする */
   tr.selected .mini-bar {
     background: var(--line-strong);
   }
