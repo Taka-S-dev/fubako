@@ -712,6 +712,15 @@
     }
   }
 
+  async function copyText(text: string, what: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(`${what}をコピーしました`);
+    } catch {
+      toast('コピーに失敗しました', 'error');
+    }
+  }
+
   async function handleCopyPath(task: Task) {
     try {
       await navigator.clipboard.writeText(task.path);
@@ -1311,6 +1320,9 @@
           bind:this={detail}
           task={selected}
           {listing}
+          summaryFull={config?.summary_full ?? false}
+          mailSearchTemplate={config?.mail_search_template}
+          chatSearchTemplate={config?.chat_search_template ?? ''}
           alltags={allTags}
           onclose={() => (selectedPath = null)}
           onopen={handleOpen}
@@ -1323,6 +1335,8 @@
           onopenlink={handleOpenLink}
           onlinkcontext={linkMenu}
           onentrycontext={entryMenu}
+          onmenu={openMenu}
+          oncopytext={copyText}
         />
       {:else if deepSelected}
         <DeepDetail

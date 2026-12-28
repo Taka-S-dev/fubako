@@ -128,7 +128,29 @@ pub struct TaskMeta {
     /// 名前を変える前の名前。古いものから順に並ぶ。元に戻したいときの手がかり
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub previous_names: Vec<PreviousName>,
+    /// この作業に関連するメール・予定・チャット。要約の本文とは分けて持ち、
+    /// 文字の書き方の決まりに頼らずに一覧にできるようにする
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related: Vec<RelatedItem>,
     /// ほかのツールが足した項目。Fubako は使わないが、書き戻すときに消さない
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+/// 関連するメール・予定・チャット1つ分
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RelatedItem {
+    /// "mail"・"event"・"chat"・"other"（口頭・電話など）。知らない種類も消さずに持ち回る
+    pub kind: String,
+    /// 件名・予定名・スレッド名
+    pub title: String,
+    /// 差出人・相手・ツール名など。無ければ空
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub from: String,
+    /// 日付（YYYY-MM-DD）。何年もあとに見返しても迷わないよう、年まで持つ
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    /// ほかのツールが足した項目。読み書きで失わないよう、そのまま持ち回る
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -162,6 +184,7 @@ impl Default for TaskMeta {
             summary: String::new(),
             summary_at: None,
             previous_names: Vec::new(),
+            related: Vec::new(),
             extra: serde_json::Map::new(),
         }
     }
@@ -199,6 +222,8 @@ pub struct Task {
     pub summary_at: Option<String>,
     /// 直前の名前。名前を変えたことが無ければ None
     pub previous_name: Option<String>,
+    /// 関連するメール・予定・チャット
+    pub related: Vec<RelatedItem>,
     /// 読んだときの .todo.json の中身から作った指紋。保存のときに返してもらい、
     /// その間にほかで書き換えられていないかを確かめる
     pub meta_rev: String,
@@ -288,6 +313,21 @@ pub struct AppConfig {
     /// 外から操作される入り口なので、使う人だけが有効にする（既定は無効）
     #[serde(default)]
     pub accept_links: bool,
+    /// 詳細に要約をすべて出すか。既定は最初の数行だけを出し、続きは拡大画面で読む
+    #[serde(default)]
+    pub summary_full: bool,
+    /// 関連するメールを、メールソフトで探すための検索条件の形。{title}・{from}・{date}・{y}・{m}・{d} を差し込む。
+    /// 既定は Outlook の書き方。版や地域の設定で通る書き方が変わるので、利用者が直せるようにする
+    #[serde(default = "default_mail_search_template")]
+    pub mail_search_template: String,
+    /// チャット（Teams・Slack など）を探す検索条件の形。ツールで書き方が違うので既定は空で、
+    /// 空なら件名のコピーだけを出す
+    #[serde(default)]
+    pub chat_search_template: String,
+}
+
+pub fn default_mail_search_template() -> String {
+    r#"subject:"{title}" from:{from} received:{date}"#.into()
 }
 
 fn default_true() -> bool {
@@ -329,6 +369,9 @@ impl Default for AppConfig {
             export_md: None,
             export_include_on_hold: true,
             accept_links: false,
+            summary_full: false,
+            mail_search_template: default_mail_search_template(),
+            chat_search_template: String::new(),
         }
     }
 }

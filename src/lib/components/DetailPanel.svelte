@@ -12,12 +12,14 @@
   import { onDestroy, untrack } from 'svelte';
   import { changedFields, dueSettled, mergeDrafts } from '$lib/drafts';
   import MemoEditor from './MemoEditor.svelte';
+  import SummaryEditor from './SummaryEditor.svelte';
   import type {
     ChecklistItem,
     FolderEntry,
     FolderListing,
     MetaPatch,
     ProgressMode,
+    RelatedItem,
     TaskLink,
     Status,
     Task,
@@ -31,10 +33,15 @@
     relativeDays,
   } from '$lib/format';
   import { linkKind, linkLabel } from '$lib/links';
+  import { SEPARATOR, type MenuItem } from '$lib/menu';
+  import { buildSearchQuery, DEFAULT_MAIL_SEARCH } from '$lib/searchquery';
 
   let {
     task,
     listing,
+    summaryFull = false,
+    mailSearchTemplate = DEFAULT_MAIL_SEARCH,
+    chatSearchTemplate = '',
     alltags = [],
     onclose,
     onopen,
@@ -47,9 +54,17 @@
     onopenlink,
     onlinkcontext,
     onentrycontext,
+    onmenu,
+    oncopytext,
   }: {
     task: Task;
     listing: FolderListing;
+    /** 要約をすべて出すか。false なら最初の数行と関連の行を数件だけ出す */
+    summaryFull?: boolean;
+    /** 関連するメールをメールソフトで探す検索条件の形 */
+    mailSearchTemplate?: string;
+    /** チャットを探す検索条件の形。空なら検索条件のコピーは出さない */
+    chatSearchTemplate?: string;
     /** 他のタスクで使われているタグ。よく使う順 */
     alltags?: string[];
     onclose: () => void;
@@ -64,6 +79,10 @@
     onopenlink: (url: string) => void;
     onlinkcontext: (e: MouseEvent, link: TaskLink) => void;
     onentrycontext: (e: MouseEvent, t: Task, entry: FolderEntry) => void;
+    /** 右クリックなどで出すメニュー。開き方は親がほかのメニューとそろえる */
+    onmenu: (e: MouseEvent, items: MenuItem[]) => void;
+    /** 文字をコピーして知らせる。what は知らせに出す名前（件名など） */
+    oncopytext: (text: string, what: string) => void;
   } = $props();
 
   let status = $state<Status>('doing');
@@ -193,6 +212,11 @@
     newItemText = '';
     renaming = false;
     editingItem = -1;
+    summaryExpanded = false;
+    bodyOpen = false;
+    relatedOpen = false;
+    relatedForm = null;
+    openRelated = [];
   }
 
   /** 作業から離れる前に書きかけを保存する。保存できるまでは控えを残す */
@@ -261,6 +285,188 @@
       !!task.content_changed_at &&
       new Date(task.content_changed_at).getTime() > new Date(task.summary_at).getTime()
   );
+
+  /** 要約の本文と、関連するメール・予定の行。関連の行は本文に紛れないよう別に並べる */
+  const summaryBody = $derived(task.summary.trim());
+
+  // 要約はほかの道具が書くが、持ち主は利用者なので画面でも直せる。
+  // 長くなりがちなので、直すのも全文を読むのも拡大画面で行う（補足の拡大画面と同じ作法）
+  let summaryExpanded = $state(false);
+  function saveSummary(text: string) {
+    if (text !== task.summary.trim()) send({ summary: text });
+  }
+
+  /** 一覧に出す行数と件数。超えたぶんは拡大画面で読む */
+  const SUMMARY_LINES = 4;
+  const RELATED_SHOWN = 3;
+  let summaryBodyEl: HTMLParagraphElement | undefined = $state();
+  // 「続きを読む」「ほか○件」はその場で広げる。押した場所で続きが出るのが期待される動きで、
+  // 別の画面まで開くと驚かせる。拡大画面は鉛筆（読みながら直す）だけから開く
+  let bodyOpen = $state(false);
+  let relatedOpen = $state(false);
+  const showAllBody = $derived(summaryFull || bodyOpen);
+  const showAllRelated = $derived(summaryFull || relatedOpen);
+  /** 本文が行数の上限で切れているか。切れているときだけ「続きを読む」を出す */
+  let summaryCut = $state(false);
+  $effect(() => {
+    const el = summaryBodyEl;
+    void summaryBody;
+    if (!el || showAllBody) {
+      // 広げている間も「閉じる」を出すため、切れていたかどうかは保つ
+      if (summaryFull) summaryCut = false;
+      return;
+    }
+    const measure = () => (summaryCut = el.scrollHeight > el.clientHeight + 1);
+    measure();
+    // パネルの幅を変えると折り返しが変わり、切れるかどうかも変わる
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
+  const relatedShown = $derived(
+    showAllRelated ? task.related : task.related.slice(0, RELATED_SHOWN)
+  );
+  /** 上限を超えたぶんの件数。広げていても、閉じる操作を出すために数えておく */
+  const relatedExtra = $derived(Math.max(0, task.related.length - RELATED_SHOWN));
+
+  /**
+   * 関連の項目を、画面で足したり直したりする入力欄。index が -1 なら新しく足す。
+   * 持ち主は利用者なので、エージェントが書いたものも直せる
+   */
+  // 入力欄の値は、欄を閉じたあとも読めるよう、開いているかどうかとは別に持つ
+  /** 開いている入力欄。null なら閉じている。-1 なら新しく足す、0 以上ならその番号の項目を直す */
+  let relatedForm = $state<number | null>(null);
+  let formKind = $state('mail');
+  let formTitle = $state('');
+  let formFrom = $state('');
+  let formDate = $state('');
+  let relatedTitleInput: HTMLInputElement | undefined = $state();
+
+  function startAddRelated() {
+    formKind = 'mail';
+    formTitle = '';
+    formFrom = '';
+    formDate = '';
+    relatedForm = -1;
+    queueMicrotask(() => relatedTitleInput?.focus());
+  }
+
+  function startEditRelated(index: number) {
+    const item = task.related[index];
+    formKind = item.kind;
+    formTitle = item.title;
+    formFrom = item.from ?? '';
+    formDate = item.date ?? '';
+    relatedForm = index;
+    queueMicrotask(() => relatedTitleInput?.select());
+  }
+
+  /** 関連の一覧を書き戻す。画面の値は反応する入れ物なので、普通のデータに写してから送る */
+  function saveRelated(next: RelatedItem[]) {
+    send({ related: $state.snapshot(next) as RelatedItem[] });
+  }
+
+  function commitRelatedForm() {
+    const index = relatedForm;
+    if (index === null) return;
+    const title = formTitle.trim();
+    if (!title) {
+      relatedTitleInput?.focus();
+      return;
+    }
+    relatedForm = null;
+    // 直すときは元の項目を土台にし、ほかの道具が足した欄を消さない
+    const base = index >= 0 ? $state.snapshot(task.related[index]) : {};
+    const item: RelatedItem = { ...base, kind: formKind, title };
+    const from = formFrom.trim();
+    if (from) item.from = from;
+    else delete item.from;
+    if (formDate) item.date = formDate;
+    else delete item.date;
+    const same = (r: RelatedItem) =>
+      r.kind === item.kind && r.title === item.title && (r.date ?? '') === (item.date ?? '');
+    let next: RelatedItem[];
+    if (index >= 0) {
+      next = task.related.map((r, i) => (i === index ? item : r));
+    } else {
+      // 同じもの（種類・件名・日付が同じ）は重ねない
+      if (task.related.some(same)) return;
+      next = [...task.related, item];
+    }
+    openRelated = [];
+    saveRelated(next);
+  }
+
+  function onRelatedFormKeydown(e: KeyboardEvent) {
+    e.stopPropagation();
+    if (e.isComposing) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitRelatedForm();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      relatedForm = null;
+    }
+  }
+
+  /** 関連の項目を削除する。元のメールや予定には触れず、この一覧の記録だけを消す。一覧の並びは先頭から切り出しているので、表示の番号がそのまま全体の番号になる */
+  function removeRelated(index: number) {
+    openRelated = [];
+    saveRelated(task.related.filter((_, i) => i !== index));
+  }
+
+  /** 相手と日付。日付は年まで出す */
+  function relatedMeta(item: RelatedItem): string {
+    return [item.from, item.date?.replaceAll('-', '/')].filter(Boolean).join('、');
+  }
+
+  /** 全文を出している関連の行。見切れた行を押すと、折り返して全部を見せる */
+  let openRelated = $state<number[]>([]);
+  function toggleRelated(index: number) {
+    openRelated = openRelated.includes(index)
+      ? openRelated.filter((i) => i !== index)
+      : [...openRelated, index];
+  }
+
+  /**
+   * 関連の行の操作（コピー・編集・削除）。参照やファイルの行と同じく右クリックで出し、
+   * 行に触れたときだけ出る「…」からも開ける。行ごとにボタンを並べると一覧が騒がしい
+   */
+  /** 行を選んでいるときの Ctrl+C。よく使うコピーを、マウスに持ち替えずにできるように */
+  function onRelatedItemKeydown(e: KeyboardEvent, item: RelatedItem) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) {
+      e.preventDefault();
+      oncopytext(item.title, '件名');
+    }
+  }
+
+  /** その種類の検索条件の形。無ければ空 */
+  function searchTemplate(item: RelatedItem): string {
+    if (item.kind === 'mail') return mailSearchTemplate;
+    if (item.kind === 'chat') return chatSearchTemplate.trim();
+    return '';
+  }
+
+  function relatedMenu(e: MouseEvent, index: number) {
+    const item = task.related[index];
+    onmenu(e, [
+      { label: '件名をコピー', action: () => oncopytext(item.title, '件名') },
+      // 同じ件名のやりとりが多いので、差出人や日付まで入れた検索条件も出す。
+      // チャットは書き方がツールで違うので、設定で形を書いたときだけ出す
+      ...(searchTemplate(item)
+        ? [
+            {
+              label: '検索条件をコピー',
+              title: buildSearchQuery(searchTemplate(item), item),
+              action: () => oncopytext(buildSearchQuery(searchTemplate(item), item), '検索条件'),
+            },
+          ]
+        : []),
+      { label: '編集', action: () => startEditRelated(index) },
+      SEPARATOR,
+      { label: '削除', action: () => removeRelated(index), danger: true },
+    ]);
+  }
 
   const dirty = $derived(Object.keys(changedFields({ status, due, memo }, synced)).length > 0);
 
@@ -858,12 +1064,47 @@
         <span>{task.due.replaceAll('-', '/')}</span>
       </div>
     {/if}
-    <!-- 中身を読んだほかの道具が書いた要約。自分で書く補足とは分け、上に置いて先に読ませる -->
-    {#if task.summary}
-      <div class="row summary-row">
-        <span class="label">要約</span>
+    <!-- 中身を読んだほかの道具が書いた要約。自分で書く補足とは分け、上に置いて先に読ませる。
+         まだ無い作業でも、見出しの下の鉛筆から自分で書けるよう、行は常に出す（関連とそろえる） -->
+    <div class="row summary-row">
+        <div class="summary-label">
+          <span class="label">要約</span>
+          {#if task.summary}
+          <button class="expand" onclick={() => (summaryExpanded = true)} title="要約を大きく開いて編集" aria-label="要約を大きく開いて編集">
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+          </button>
+          {/if}
+        </div>
         <div class="summary">
-          <p class="summary-text">{task.summary}</p>
+          {#if summaryBody}
+            <p
+              class="summary-text"
+              class:clamped={!showAllBody}
+              style="--summary-lines: {SUMMARY_LINES}"
+              bind:this={summaryBodyEl}
+            >{summaryBody}</p>
+            {#if summaryCut && !summaryFull}
+              <button class="more-link" aria-expanded={bodyOpen} onclick={() => (bodyOpen = !bodyOpen)}
+                >{bodyOpen ? '閉じる' : '続きを読む'}</button
+              >
+            {/if}
+          {:else}
+            <!-- 空の欄は、状態ではなく次にできることを見せる（タグの「タグを追加」、関連の「関連を追加」とそろえる） -->
+            <button class="empty-action" onclick={() => (summaryExpanded = true)}>要約を追加</button>
+          {/if}
           {#if task.summary_at}
             <p class="summary-meta">
               {fmtDateTime(task.summary_at)} の要約{#if summaryOutdated}<span class="outdated"
@@ -873,6 +1114,174 @@
           {/if}
         </div>
       </div>
+    <!-- 関連するメール・予定・チャット。要約とは別の欄で持つので、要約が無くても出る。
+         まだ無い作業でも、見出しの下の「＋」から足せる -->
+    {#snippet relatedEditor()}
+      {#if relatedForm !== null}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <div class="related-form" role="group" aria-label="関連の項目" onkeydown={onRelatedFormKeydown}>
+          <div class="related-form-line">
+            <select class="field related-kind" bind:value={formKind} aria-label="種類">
+              <option value="mail">メール</option>
+              <option value="event">予定</option>
+              <option value="chat">チャット</option>
+              <option value="other">その他（口頭・電話など）</option>
+              {#if !['mail', 'event', 'chat', 'other'].includes(formKind)}
+                <option value={formKind}>{formKind}</option>
+              {/if}
+            </select>
+            <input
+              class="field"
+              bind:this={relatedTitleInput}
+              bind:value={formTitle}
+              placeholder="件名・予定名・スレッド名"
+              aria-label="件名"
+            />
+          </div>
+          <div class="related-form-line">
+            <input
+              class="field"
+              bind:value={formFrom}
+              placeholder="相手（チャットはツール名も）"
+              aria-label="相手"
+            />
+            <input class="field related-date" type="date" bind:value={formDate} aria-label="日付" />
+          </div>
+          <div class="related-form-buttons">
+            <button class="btn" onclick={() => (relatedForm = null)}>やめる</button>
+            <button class="btn primary" onclick={commitRelatedForm} disabled={!formTitle.trim()}
+              >{relatedForm >= 0 ? '保存' : '追加'}</button
+            >
+          </div>
+        </div>
+      {/if}
+    {/snippet}
+    <div class="row related-row-wrap">
+        <!-- 足す入口は、要約の鉛筆と同じく見出しの下に置く -->
+        <div class="summary-label">
+          <span class="label">関連</span>
+          {#if task.related.length}
+          <button class="expand" onclick={startAddRelated} title="関連を追加" aria-label="関連を追加">
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+          {/if}
+        </div>
+        <div class="summary">
+          <ul class="related" aria-label="関連するメール・予定・チャット">
+            {#each relatedShown as item, i (i)}
+              {#if relatedForm === i}
+                <li>{@render relatedEditor()}</li>
+              {:else}
+              <li class="related-row" oncontextmenu={(e) => relatedMenu(e, i)}>
+                <!-- 押すと見切れた部分まで見せる。コピーと外すは右端のボタンに分ける -->
+                <button
+                  class="related-item"
+                  class:open={openRelated.includes(i)}
+                  aria-expanded={openRelated.includes(i)}
+                  onclick={() => toggleRelated(i)}
+                  onkeydown={(e) => onRelatedItemKeydown(e, item)}
+                  title={openRelated.includes(i)
+                    ? '押すと1行に戻す。右クリックでコピー・編集・削除'
+                    : [item.title, relatedMeta(item), '右クリックでコピー・編集・削除'].filter(Boolean).join('\n')}
+                >
+                  <svg
+                    class="related-icon"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    {#if item.kind === 'mail'}
+                      <rect x="3" y="5" width="18" height="14" rx="2" />
+                      <path d="m3 7 9 6 9-6" />
+                    {:else if item.kind === 'chat'}
+                      <!-- 吹き出し。どのツールかは相手の欄に書く。各社のロゴは使わない -->
+                      <path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.2A8 8 0 1 1 21 12Z" />
+                    {:else if item.kind === 'event'}
+                      <rect x="3" y="4" width="18" height="17" rx="2" />
+                      <path d="M16 2v4M8 2v4M3 10h18" />
+                    {:else}
+                      <!-- その他（口頭・電話など）と、知らない種類。付箋の印。鎖だとリンクに見える -->
+                      <path d="M15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10l6-6V5a2 2 0 0 0-2-2h-4" />
+                      <path d="M15 21v-4a2 2 0 0 1 2-2h4" />
+                    {/if}
+                  </svg>
+                  <span class="related-text"
+                    >{item.title}{#if relatedMeta(item)}<span class="related-meta">{relatedMeta(item)}</span>{/if}</span
+                  >
+                </button>
+                <!-- よく使うコピーだけは1回で押せるよう表に出し、編集と削除は「…」の中にしまう -->
+                <button
+                  class="related-action"
+                  onclick={() => oncopytext(item.title, '件名')}
+                  aria-label="件名をコピー"
+                  title="件名をコピー（Ctrl+C でも）"
+                >
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="9" y="9" width="12" height="12" rx="2" />
+                    <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+                  </svg>
+                </button>
+                <button
+                  class="related-action"
+                  onclick={(e) => relatedMenu(e, i)}
+                  aria-label="この関連の操作"
+                  title="編集・削除など"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <circle cx="5" cy="12" r="1.6" />
+                    <circle cx="12" cy="12" r="1.6" />
+                    <circle cx="19" cy="12" r="1.6" />
+                  </svg>
+                </button>
+              </li>
+              {/if}
+            {/each}
+          </ul>
+          {#if task.related.length === 0 && relatedForm === null}
+            <button class="empty-action" onclick={startAddRelated}>関連を追加</button>
+          {/if}
+          {#if relatedExtra > 0 && !summaryFull}
+            <button class="more-link" aria-expanded={relatedOpen} onclick={() => (relatedOpen = !relatedOpen)}
+              >{relatedOpen ? '閉じる' : `ほか${relatedExtra}件`}</button
+            >
+          {/if}
+          {#if relatedForm === -1}{@render relatedEditor()}{/if}
+        </div>
+      </div>
+    {#if summaryExpanded}
+      <SummaryEditor
+        value={task.summary}
+        title={task.name}
+        onsave={saveSummary}
+        onclose={() => (summaryExpanded = false)}
+      />
     {/if}
     <div class="row memo-row">
       <!-- 広げるボタンは「補足」の見出しの下に置き、どの欄のものか読めるようにする -->
@@ -1261,17 +1670,186 @@
   .row.summary-row {
     align-items: start;
   }
-  .row.summary-row .label {
+  .summary-label {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
     padding-top: 2px;
   }
+  /* 一覧では最初の数行だけを出す。続きは拡大画面で読む */
+  .summary-text.clamped {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--summary-lines, 4);
+    line-clamp: var(--summary-lines, 4);
+    overflow: hidden;
+  }
+  .more-link {
+    margin-top: 2px;
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 11.5px;
+    color: var(--ink-2);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .more-link:hover {
+    color: var(--ink);
+  }
+  .related {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .related-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .related-item {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 6px;
+    margin-left: -6px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    font: inherit;
+    font-size: 12px;
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+  }
+  .related-item:hover {
+    background: var(--surface-2);
+  }
+  .related-icon {
+    flex: none;
+    color: var(--ink-3);
+  }
+  .related-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* 押して開いた行は、見切れていた部分まで折り返して出す */
+  .related-item.open {
+    align-items: flex-start;
+  }
+  .related-item.open .related-icon {
+    margin-top: 2px;
+  }
+  .related-item.open .related-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* コピーは、行に触れたときと、キーボードで選んだときだけ出す。常に並ぶと一覧が騒がしい */
+  /* 空の欄で押せる、次の操作。入力欄の案内文と同じ薄さで、触れたときだけ押せると分かる */
+  .empty-action {
+    align-self: flex-start;
+    margin: 0 0 0 -6px;
+    padding: 2px 6px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--ink-3);
+    cursor: pointer;
+  }
+  .empty-action:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+  /* 押した行は、青い枠ではなく地の色で示す。一覧の中で枠が浮かないように */
+  .related-item:focus-visible {
+    outline: none;
+    background: var(--surface-2);
+  }
+  .related-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+  }
+  .related-form-line {
+    display: flex;
+    gap: 6px;
+  }
+  .related-form-line .field {
+    min-width: 0;
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  .related-kind {
+    flex: none;
+    width: auto;
+  }
+  .related-date {
+    flex: none;
+    width: 140px;
+  }
+  .related-form-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .related-form-buttons .btn {
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+  .row.related-row-wrap {
+    align-items: start;
+  }
+
+  .related-meta {
+    margin-left: 6px;
+    font-size: 11px;
+    color: var(--ink-3);
+  }
+  .related-action {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--ink-3);
+    cursor: pointer;
+    opacity: 0;
+  }
+  .related-row:hover .related-action,
+  .related-action:focus-visible {
+    opacity: 1;
+  }
+  .related-action:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+
   .summary {
     min-width: 0;
   }
   /* 要約は読むためのもの。長くても欄の中でスクロールし、下の補足を押し出さない */
   .summary-text {
     margin: 0;
-    max-height: 12lh;
-    overflow-y: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: 12.5px;

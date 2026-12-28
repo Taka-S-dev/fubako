@@ -66,6 +66,8 @@ export interface Task {
   summary_at: string | null;
   /** 直前の名前。名前を変えたことが無ければ null */
   previous_name: string | null;
+  /** 関連するメール・予定・チャット */
+  related: RelatedItem[];
   /** 読んだときの .todo.json の指紋。保存のときに baseRev として返す */
   meta_rev: string;
   last_activity: string | null;
@@ -90,6 +92,10 @@ export interface MetaPatch {
   progressMode?: ProgressMode;
   onHold?: boolean;
   links?: TaskLink[];
+  /** 要約。利用者が画面で直したときに送る。空なら消す */
+  summary?: string;
+  /** 関連の項目。利用者が画面で外したときに、残すもの全部を送る */
+  related?: RelatedItem[];
   /**
    * 読んだときの指紋（Task.meta_rev）。渡すと、その後ほかで書き換えられていたとき
    * 保存せずに 'CONFLICT' で断られる。手元の値を書き戻す保存では必ず渡す
@@ -172,6 +178,12 @@ export interface AppConfig {
    * 無効の間は登録を消し、届いたリンクも捨てる（既定は無効）
    */
   accept_links: boolean;
+  /** 詳細に要約をすべて出すか。false なら最初の数行だけを出す */
+  summary_full: boolean;
+  /** 関連するメールをメールソフトで探す検索条件の形。{title}・{from}・{date}・{y}・{m}・{d} を差し込む */
+  mail_search_template: string;
+  /** チャットを探す検索条件の形。空なら件名のコピーだけを出す */
+  chat_search_template: string;
 }
 
 /**
@@ -193,4 +205,16 @@ export interface Locker {
   icon: string | null;
   /** 開いている場所。フォルダからの相対パスで、空文字はフォルダそのもの */
   items: string[];
+}
+
+/** 作業に関連するメール・予定・チャット1つ分。.todo.json の related の要素 */
+export interface RelatedItem {
+  /** 'mail'・'event'・'chat'・'other'（口頭・電話など）。知らない種類も来うる */
+  kind: string;
+  /** 件名・予定名・スレッド名 */
+  title: string;
+  /** 差出人・相手・ツール名など */
+  from?: string;
+  /** 日付（YYYY-MM-DD） */
+  date?: string | null;
 }

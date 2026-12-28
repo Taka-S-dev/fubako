@@ -38,6 +38,7 @@ function task(over: Partial<Task>): Task {
     summary: '',
     summary_at: null,
     previous_name: null,
+    related: [],
     meta_rev: "none",
     id: null,
     last_activity: null,
@@ -249,10 +250,18 @@ describe('matchHint と並べきれないタグ', () => {
   });
 });
 
-describe('要約', () => {
+describe('要約と関連', () => {
   it('要約に書かれた言葉でも探せて、一致した場所は要約と伝える', () => {
-    const t = task({ summary: '見積の比較。関連メール: 見積のご相談（佐藤、12/20）' });
-    expect(filterTasks([t], parseTerms('ご相談'))).toHaveLength(1);
-    expect(matchHint(t, parseTerms('ご相談'))).toBe('要約');
+    const t = task({ summary: '見積の比較。山田さんとのやりとり' });
+    expect(filterTasks([t], parseTerms('やりとり'))).toHaveLength(1);
+    expect(matchHint(t, parseTerms('やりとり'))).toBe('要約');
+  });
+
+  it('関連するメールの件名や相手でも探せて、一致した件名を伝える', () => {
+    const t = task({
+      related: [{ kind: 'mail', title: '見積のご相談', from: '佐藤', date: '2026-12-20' }],
+    });
+    expect(filterTasks([t], parseTerms('佐藤'))).toHaveLength(1);
+    expect(matchHint(t, parseTerms('ご相談'))).toBe('見積のご相談');
   });
 });

@@ -5,8 +5,9 @@ Fubako の作業を、アプリを開かずに探して読む。新しい作業�
 .DESCRIPTION
 各作業フォルダの .todo.json を読んで、一覧や1件の詳細を出す。
 
-今ある .todo.json で書き換えるのは、要約（summary・summary_at）、このままでよいと確かめた
-印（reviewed_at）、名前を変えた記録（previous_names）だけ。状態・期限・補足・やること・
+今ある .todo.json で書き換えるのは、要約（summary・summary_at）、関連するメール・予定・
+チャット（related）、このままでよいと確かめた印（reviewed_at）、名前を変えた記録
+（previous_names）だけ。状態・期限・補足・やること・
 参照は Fubako の画面で変える。書くときは、読んでからほかで書き換えられていないかを確かめ、
 書き換えられていれば書かずに終わる（終了コード 3）。
 
@@ -44,6 +45,11 @@ fubako-tasks.ps1 -NeedsReview -Json
 .EXAMPLE
 fubako-tasks.ps1 -SetSummary 1a2b3c4d -TextFile C:\temp\summary.txt
 要約を書く。短ければ -Text でもよい。書いた日時も一緒に残る。-Clear で消す。
+
+.EXAMPLE
+fubako-tasks.ps1 -AddRelated 1a2b3c4d -Kind mail -Title "見積のご相談" -From 山田 -Date 2026-12-03
+関連するメールを足す。-Kind は mail（メール）・event（予定）・chat（チャット）・other（口頭・電話など）。同じものは重ねない。
+外すときは -RemoveRelated 1a2b3c4d -Title "見積のご相談"。
 
 .EXAMPLE
 fubako-tasks.ps1 -Rename 1a2b3c4d -NewName 見積の比較 -WhatIf
@@ -123,6 +129,33 @@ param(
     # 要約を消す。空の文字列は PowerShell から渡すと落ちることがあるので、消すときはこれを使う
     [Parameter(ParameterSetName = 'SetSummary')]
     [switch]$Clear,
+
+    # この作業に、関連するメール・予定・チャットを足す（id の全体か、先頭の8文字以上）
+    [Parameter(ParameterSetName = 'AddRelated', Mandatory = $true)]
+    [string]$AddRelated,
+
+    # この作業から、件名が一致する関連の項目を外す（id の全体か、先頭の8文字以上）
+    [Parameter(ParameterSetName = 'RemoveRelated', Mandatory = $true)]
+    [string]$RemoveRelated,
+
+    # 関連の種類。mail（メール）・event（予定）・chat（チャット）・other（口頭・電話など）
+    [Parameter(ParameterSetName = 'AddRelated', Mandatory = $true)]
+    [Parameter(ParameterSetName = 'RemoveRelated')]
+    [ValidateSet('mail', 'event', 'chat', 'other')]
+    [string]$Kind,
+
+    # 件名・予定名・スレッド名
+    [Parameter(ParameterSetName = 'AddRelated', Mandatory = $true)]
+    [Parameter(ParameterSetName = 'RemoveRelated', Mandatory = $true)]
+    [string]$Title,
+
+    # 差出人・相手・ツール名（Teams、Slack など）
+    [Parameter(ParameterSetName = 'AddRelated')]
+    [string]$From = '',
+
+    # 日付（YYYY-MM-DD）。年まで書く
+    [Parameter(ParameterSetName = 'AddRelated')]
+    [string]$Date = '',
 
     # この作業の名前を変える（id の全体か、先頭の8文字以上）。先頭の日付は残る
     [Parameter(ParameterSetName = 'Rename', Mandatory = $true)]
@@ -284,6 +317,7 @@ function Get-ReviewReasons($readable, $parts, $content, [string]$summary, $summa
         if ($written -and $lastAt -gt $written) { $reasons += 'summary_outdated' }
     }
     if (Test-GenericName $parts[1] $parts[0]) { $reasons += 'generic_name' }
+    # $links には参照と関連の項目をまとめて渡す（どちらも手がかりになる）
     if (-not $memo.Trim() -and -not $summary.Trim() -and $tags.Count -eq 0 -and $checklist.Count -eq 0 -and $links.Count -eq 0) {
         $reasons += 'no_clues'
     }
@@ -331,6 +365,7 @@ function Read-Task($dir, [string]$location, [int]$staleDays) {
     $summaryAt = Get-Prop $meta 'summary_at'
     $reviewedAt = Get-Prop $meta 'reviewed_at'
     $links = @(Get-Prop $meta 'links' | Where-Object { $_ })
+    $related = @(Get-Prop $meta 'related' | Where-Object { $_ })
     $tagList = @(Get-Prop $meta 'tags' | Where-Object { $_ })
     $memo = [string](Get-Prop $meta 'memo')
 
@@ -354,7 +389,10 @@ function Read-Task($dir, [string]$location, [int]$staleDays) {
         checklist_done  = @($checklist | Where-Object { $_.done }).Count
         checklist_total = $checklist.Count
         checklist_open  = @($checklist | Where-Object { -not $_.done } | ForEach-Object { $_.text })
-        review_reasons  = @(Get-ReviewReasons $readable $parts $content $summary $summaryAt $reviewedAt $memo $tagList $checklist $links)
+        related         = @($related | ForEach-Object {
+                [pscustomobject][ordered]@{ kind = [string]$_.kind; title = [string]$_.title; from = [string](Get-Prop $_ 'from'); date = Get-Prop $_ 'date' }
+            })
+        review_reasons  = @(Get-ReviewReasons $readable $parts $content $summary $summaryAt $reviewedAt $memo $tagList $checklist (@($links) + @($related)))
         links           = @($links | ForEach-Object {
                 [pscustomobject][ordered]@{ url = $_.url; label = [string]$_.label }
             })
@@ -441,6 +479,15 @@ function Write-Detail($t) {
         Write-Output ''
         Write-Output "## 要約$(if ($t.summary_at) { "（$($t.summary_at.Substring(0, 10))）" })"
         Write-Output $t.summary
+    }
+    if ($t.related.Count) {
+        $kindLabel = @{ mail = 'メール'; event = '予定'; chat = 'チャット'; other = 'その他' }
+        Write-Output ''
+        Write-Output '## 関連'
+        $t.related | ForEach-Object {
+            $meta = @(@($_.from, $(if ($_.date) { ([string]$_.date).Replace('-', '/') })) | Where-Object { $_ }) -join '、'
+            Write-Output "- [$(if ($kindLabel[$_.kind]) { $kindLabel[$_.kind] } else { $_.kind })] $($_.title)$(if ($meta) { "（$meta）" })"
+        }
     }
     if ($t.memo) { Write-Output ''; Write-Output '## 補足'; Write-Output $t.memo }
     if ($t.checklist_total -gt 0) {
@@ -652,6 +699,51 @@ function Set-FubakoReviewed($cfg) {
     )
 }
 
+function Add-FubakoRelated($cfg) {
+    $titleText = $Title.Trim()
+    if (-not $titleText) { Stop-WithError '-Title を指定してください' }
+    if ($Date) {
+        $parsed = [datetime]::MinValue
+        if (-not [datetime]::TryParseExact($Date, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$parsed)) {
+            Stop-WithError "日付は YYYY-MM-DD で、年まで指定してください（$Date）"
+        }
+    }
+    $task = Find-OneTask $cfg $AddRelated
+    Assert-Writable $task
+    # 同じものは重ねない（種類・件名・日付が同じなら同じとみなす）。続けて呼ばれても増えない
+    $same = @($task.related | Where-Object { $_.kind -eq $Kind -and $_.title -eq $titleText -and [string]$_.date -eq $Date })
+    $result = [pscustomobject][ordered]@{ id = $task.id; folder = $task.folder; added = ($same.Count -eq 0) }
+    if ($same.Count) { Write-Done $result @("もうあります: $titleText"); return }
+    if ($WhatIfPreference) { $result.added = $false; Write-Done $result @("足す予定: $titleText（-WhatIf のため書いていません）"); return }
+    Update-TaskMeta $task.path {
+        param($m)
+        $item = [ordered]@{ kind = $Kind; title = $titleText }
+        if ($From.Trim()) { $item.from = $From.Trim() }
+        if ($Date) { $item.date = $Date }
+        $list = @(Get-Prop $m 'related' | Where-Object { $_ })
+        $list += [pscustomobject]$item
+        Set-Prop $m 'related' $list
+    }
+    Write-Done $result @("関連を足しました: $titleText")
+}
+
+function Remove-FubakoRelated($cfg) {
+    $titleText = $Title.Trim()
+    $task = Find-OneTask $cfg $RemoveRelated
+    Assert-Writable $task
+    $hit = { param($r) $r.title -eq $titleText -and (-not $Kind -or $r.kind -eq $Kind) }
+    $count = @($task.related | Where-Object { & $hit $_ }).Count
+    $result = [pscustomobject][ordered]@{ id = $task.id; folder = $task.folder; removed = $count }
+    if ($count -eq 0) { Write-Done $result @("一致する関連はありません: $titleText"); return }
+    if ($WhatIfPreference) { $result.removed = 0; Write-Done $result @("外す予定: $titleText（$count 件、-WhatIf のため書いていません）"); return }
+    Update-TaskMeta $task.path {
+        param($m)
+        $list = @(Get-Prop $m 'related' | Where-Object { $_ -and -not (& $hit $_) })
+        Set-Prop $m 'related' $list
+    }
+    Write-Done $result @("関連を外しました: $titleText（$count 件）")
+}
+
 # 使用中で動かせないときのエラーか（アクセス拒否・共有違反）
 function Test-InUse($err) {
     $e = $err.Exception
@@ -765,6 +857,14 @@ if ($PSCmdlet.ParameterSetName -eq 'SetSummary') {
         Stop-WithError '要約の本文を -Text か -TextFile のどちらか1つで指定してください（消すときは -Clear）'
     }
     Set-FubakoSummary $cfg
+    exit 0
+}
+if ($PSCmdlet.ParameterSetName -eq 'AddRelated') {
+    Add-FubakoRelated $cfg
+    exit 0
+}
+if ($PSCmdlet.ParameterSetName -eq 'RemoveRelated') {
+    Remove-FubakoRelated $cfg
     exit 0
 }
 if ($PSCmdlet.ParameterSetName -eq 'Rename') {

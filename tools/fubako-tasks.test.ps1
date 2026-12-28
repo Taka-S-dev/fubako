@@ -181,6 +181,24 @@ try {
     (Get-Item -LiteralPath $touch).LastWriteTime = (Get-Date).AddMinutes(5)
     Assert (@((Invoke-Json @('-NeedsReview')) | Where-Object { $_.id -like 'ffff1111*' }).Count -eq 1) '確かめたあとに中身が変われば、また整理の対象に出る'
 
+    # 関連するメール・予定・チャット
+    $abc = Join-Path $work '20261106_ABC\.todo.json'
+    $added = Invoke-Json @('-AddRelated', 'ffff1111', '-Kind', 'mail', '-Title', '見積のご相談（再送）', '-From', '山田', '-Date', '2026-12-03')
+    $am = Get-Content -LiteralPath $abc -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert ($added[0].added -and ($am.related -is [array]) -and @($am.related).Count -eq 1 -and $am.related[0].kind -eq 'mail' -and $am.related[0].title -eq '見積のご相談（再送）' -and $am.related[0].from -eq '山田' -and $am.related[0].date -eq '2026-12-03') '-AddRelated は種類・件名・相手・日付を related に足す（1件でも配列のまま）'
+    $again2 = Invoke-Json @('-AddRelated', 'ffff1111', '-Kind', 'mail', '-Title', '見積のご相談（再送）', '-From', '山田', '-Date', '2026-12-03')
+    Assert (-not $again2[0].added -and @((Get-Content -LiteralPath $abc -Raw -Encoding UTF8 | ConvertFrom-Json).related).Count -eq 1) '同じものは重ねない'
+    Invoke-Json @('-AddRelated', 'ffff1111', '-Kind', 'chat', '-Title', '#調達', '-From', 'Teams') | Out-Null
+    Invoke-Json @('-AddRelated', 'ffff1111', '-Kind', 'other', '-Title', '見積の前倒し依頼', '-From', '口頭・佐藤さん') | Out-Null
+    $detail = (Invoke-Tasks @('-Id', 'ffff1111')).text
+    Assert ($detail -match '## 関連' -and $detail -match '\[メール\] 見積のご相談（再送）（山田、2026/12/03）' -and $detail -match '\[チャット\] #調達（Teams）' -and $detail -match '\[その他\] 見積の前倒し依頼（口頭・佐藤さん）') '詳細に関連を種類つきで出す（口頭などはその他）'
+    Assert ((Invoke-Tasks @('-AddRelated', 'ffff1111', '-Kind', 'mail', '-Title', 'x', '-Date', '12/03')).code -eq 1) '年の無い日付は断る'
+    Assert ((Invoke-Tasks @('-AddRelated', 'ffff1111', '-Kind', 'fax', '-Title', 'x')).code -ne 0) '知らない種類は断る'
+    $rem = Invoke-Json @('-RemoveRelated', 'ffff1111', '-Title', '見積のご相談（再送）')
+    $rm2 = Get-Content -LiteralPath $abc -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert ($rem[0].removed -eq 1 -and @($rm2.related).Count -eq 2 -and $rm2.related[0].title -eq '#調達') '-RemoveRelated は件名が一致するものだけを外す'
+    Assert ((Invoke-Json @('-RemoveRelated', 'ffff1111', '-Title', '無いもの'))[0].removed -eq 0) '一致しなければ何もしない'
+
     # 画面を動かすリンク（-WhatIf で組み立てだけを見る）
     $open = Invoke-Tasks @('-OpenInApp', 'aaaaaaaa', '-WhatIf')
     Assert ($open.code -eq 0 -and $open.text -match 'fubako://open\?id=aaaaaaaa-0000-4000-8000-000000000001') '-OpenInApp は id の先頭から作業を引き、全体の id でリンクを組む'

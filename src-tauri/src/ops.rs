@@ -31,6 +31,10 @@ pub struct MetaPatch {
     /// 保留にするかどうか。開始時刻は受け取らず、切り替えた側で打つ
     pub on_hold: Option<bool>,
     pub links: Option<Vec<TaskLink>>,
+    /// 要約。ほかの道具が書いたものを、利用者が画面で直したときに送られる。空なら消す
+    pub summary: Option<String>,
+    /// 関連するメール・予定・チャット。利用者が画面で外したときに送られる
+    pub related: Option<Vec<crate::model::RelatedItem>>,
     /// 画面が読んだときの指紋（Task::meta_rev）。渡されたときは、今のファイルと
     /// 食い違えば書かずに断る。手元の値を丸ごと書き戻す保存は必ず渡す
     pub base_rev: Option<String>,
@@ -82,6 +86,21 @@ fn apply_patch(meta: &mut TaskMeta, patch: MetaPatch) {
     }
     if let Some(memo) = patch.memo {
         meta.memo = memo;
+    }
+    if let Some(related) = patch.related {
+        meta.related = related
+            .into_iter()
+            .filter(|r| !r.title.trim().is_empty())
+            .collect();
+    }
+    if let Some(summary) = patch.summary {
+        // 直したときだけ日時を打ち直す。変わっていないのに打ち直すと、
+        // 要約のあとにファイルが更新されたかの判定が狂う
+        let summary = summary.trim().to_string();
+        if summary != meta.summary {
+            meta.summary_at = (!summary.is_empty()).then(|| Local::now().to_rfc3339());
+            meta.summary = summary;
+        }
     }
     if let Some(checklist) = patch.checklist {
         meta.checklist = checklist
@@ -1532,5 +1551,46 @@ mod tests {
         assert_eq!(meta.previous_names[0].name, "test");
         assert!(meta.previous_names[0].at.is_some());
         assert_eq!(meta.summary, "見積の比較");
+    }
+
+    // 利用者が要約を直したら書いた日時も新しくし、空にしたら日時ごと消す
+    #[test]
+    fn editing_the_summary_updates_or_clears_its_date() {
+        let mut meta = TaskMeta {
+            summary: "古い要約".into(),
+            summary_at: Some("2026-12-01T10:00:00+09:00".into()),
+            ..Default::default()
+        };
+        apply_patch(
+            &mut meta,
+            MetaPatch {
+                summary: Some("  古い要約  ".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            meta.summary_at.as_deref(),
+            Some("2026-12-01T10:00:00+09:00")
+        );
+        apply_patch(
+            &mut meta,
+            MetaPatch {
+                summary: Some("直した要約".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(meta.summary, "直した要約");
+        assert_ne!(
+            meta.summary_at.as_deref(),
+            Some("2026-12-01T10:00:00+09:00")
+        );
+        apply_patch(
+            &mut meta,
+            MetaPatch {
+                summary: Some(String::new()),
+                ..Default::default()
+            },
+        );
+        assert!(meta.summary.is_empty() && meta.summary_at.is_none());
     }
 }

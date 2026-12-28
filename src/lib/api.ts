@@ -51,6 +51,8 @@ export const api = {
         progress_mode: patch.progressMode,
         on_hold: patch.onHold,
         links: patch.links,
+        summary: patch.summary,
+        related: patch.related,
         base_rev: patch.baseRev,
       },
     }),

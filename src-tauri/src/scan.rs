@@ -305,6 +305,7 @@ pub fn scan_task(dir: &Path, archived: bool, stale_days: u32) -> Option<Task> {
         summary: meta.summary,
         summary_at: meta.summary_at,
         previous_name: meta.previous_names.last().map(|p| p.name.clone()),
+        related: meta.related,
         meta_rev,
         last_activity,
         content_changed_at,
@@ -769,7 +770,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(
             dir.path().join(META_FILE),
-            r#"{"v":1,"summary":"見積の比較。関連メール: 見積のご相談（佐藤、12/20）","summary_at":"2026-12-20T10:00:00+09:00","previous_names":[{"name":"test","at":"2026-12-19T09:00:00+09:00"}],"reviewed_at":"2026-12-20T10:00:00+09:00"}"#,
+            r#"{"v":1,"summary":"見積の比較","summary_at":"2026-12-20T10:00:00+09:00","previous_names":[{"name":"test","at":"2026-12-19T09:00:00+09:00"}],"related":[{"kind":"mail","title":"見積のご相談","from":"佐藤","date":"2026-12-20","mytool":1}],"reviewed_at":"2026-12-20T10:00:00+09:00"}"#,
         )
         .unwrap();
         let (mut meta, _) = load_meta(dir.path()).unwrap();
@@ -778,15 +779,16 @@ mod tests {
 
         let raw = fs::read_to_string(dir.path().join(META_FILE)).unwrap();
         let back: serde_json::Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(
-            back["summary"],
-            "見積の比較。関連メール: 見積のご相談（佐藤、12/20）"
-        );
+        assert_eq!(back["summary"], "見積の比較");
+        // 関連の項目も、知らない欄ごと残る
+        assert_eq!(back["related"][0]["title"], "見積のご相談");
+        assert_eq!(back["related"][0]["mytool"], 1);
         assert_eq!(back["previous_names"][0]["name"], "test");
         assert_eq!(back["reviewed_at"], "2026-12-20T10:00:00+09:00");
         let task = scan_task(dir.path(), false, 30).unwrap();
         assert_eq!(task.previous_name.as_deref(), Some("test"));
         assert!(task.summary.starts_with("見積の比較"));
+        assert_eq!(task.related[0].from, "佐藤");
     }
 
     // 書き換えの途中に一瞬できる一時ファイルは、作業の更新に数えない。

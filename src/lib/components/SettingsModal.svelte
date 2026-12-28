@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { accelFromEvent, formatAccel, isModifier } from '$lib/hotkey';
   import type { AppConfig, SettingsTab, Theme } from '$lib/types';
+  import { buildSearchQuery, CHAT_SEARCH_EXAMPLE, DEFAULT_MAIL_SEARCH } from '$lib/searchquery';
 
   let {
     config,
@@ -37,6 +38,9 @@
   let acceptLinks = $state(initial.accept_links ?? false);
   let hotkey = $state(initial.hotkey);
   let staleDays = $state(initial.stale_days);
+  let summaryFull = $state(initial.summary_full ?? false);
+  let mailSearch = $state(initial.mail_search_template ?? DEFAULT_MAIL_SEARCH);
+  let chatSearch = $state(initial.chat_search_template ?? '');
   let templatesText = $state(initial.template_files.join('\n'));
   let prefixesText = $state((initial.name_prefixes ?? []).join('\n'));
   let placesText = $state((initial.places ?? []).join('\n'));
@@ -104,6 +108,9 @@
       accept_links: acceptLinks,
       hotkey: hotkey.trim(),
       stale_days: Math.max(1, Number(staleDays) || 14),
+      summary_full: summaryFull,
+      mail_search_template: mailSearch.trim() || DEFAULT_MAIL_SEARCH,
+      chat_search_template: chatSearch.trim(),
       template_files: templatesText
         .split('\n')
         .map((s) => s.trim())
@@ -142,9 +149,9 @@
       keys: ['work_root', 'archive_root', 'deep_archive_root', 'deep_archive_months'],
     },
     { id: 'create', label: '新規作成', keys: ['template_files', 'name_prefixes'] },
-    { id: 'view', label: '表示', keys: ['theme', 'stale_days', 'saved_filters', 'places'] },
+    { id: 'view', label: '表示', keys: ['theme', 'stale_days', 'summary_full', 'saved_filters', 'places'] },
     { id: 'startup', label: '起動', keys: ['hotkey'] },
-    { id: 'links', label: '連携', keys: ['export_md', 'export_include_on_hold', 'accept_links'] },
+    { id: 'links', label: '連携', keys: ['export_md', 'export_include_on_hold', 'accept_links', 'mail_search_template', 'chat_search_template'] },
   ];
   // svelte-ignore state_referenced_locally
   let tab = $state<SettingsTab>(opentab);
@@ -410,6 +417,18 @@
           <input class="field days" type="number" min="1" bind:value={staleDays} />
         </div>
         <div class="row">
+          <span class="label">要約の表示</span>
+          <div class="seg" role="radiogroup" aria-label="要約の表示">
+            <button class="seg-btn" class:active={!summaryFull} onclick={() => (summaryFull = false)}
+              >最初の4行まで</button
+            >
+            <button class="seg-btn" class:active={summaryFull} onclick={() => (summaryFull = true)}
+              >すべて</button
+            >
+          </div>
+          <p class="hint">最初の4行までのときは、「続きを読む」でその場に全文を出せます。鉛筆から大きく開いて編集することもできます</p>
+        </div>
+        <div class="row">
           <span class="label">絞り込み</span>
           <div class="pick">
             <textarea
@@ -531,6 +550,31 @@
             オンにすると、ほかのアプリやノートのリンクから、作業を選んで開いたり、検索欄に言葉を入れたりできます。
             リンクでできるのは表示を変えることだけです。使わないならオフのままにしてください（オフの間はリンクの登録を消し、届いたリンクも受け取りません）
           </p>
+        </div>
+        <div class="row">
+          <span class="label">メールの検索条件</span>
+          <div class="pick">
+            <input class="field mono" bind:value={mailSearch} placeholder={DEFAULT_MAIL_SEARCH} aria-label="メールの検索条件" />
+            <button class="btn" onclick={() => (mailSearch = DEFAULT_MAIL_SEARCH)} disabled={mailSearch === DEFAULT_MAIL_SEARCH}
+              >既定に戻す</button
+            >
+          </div>
+          <p class="hint">
+            関連するメールの「…」から「検索条件をコピー」したときの形です。メールソフトの検索欄に貼ると、件名・差出人・受信日で絞り込めます。
+            既定は Outlook の書き方です。{'{title}'}（件名。頭の RE: や FW: は外す）・{'{from}'}（差出人）・{'{date}'}（2026/12/12）・{'{y}'} {'{m}'} {'{d}'}（年・月・日）を差し込めます。値の無いものは、その語ごと外します
+          </p>
+          <p class="hint mono">例: {buildSearchQuery(mailSearch || DEFAULT_MAIL_SEARCH, { kind: 'mail', title: 'RE: お見積りのお願い', from: '佐々木', date: '2026-12-12' })}</p>
+        </div>
+        <div class="row">
+          <span class="label">チャットの検索条件（任意）</span>
+          <input class="field mono" bind:value={chatSearch} placeholder={`${CHAT_SEARCH_EXAMPLE}（Slack の例）`} aria-label="チャットの検索条件" />
+          <p class="hint">
+            書いておくと、関連するチャットの「…」に「検索条件をコピー」が出ます。Teams や Slack で書き方が違うので、既定は空です（空のときは件名のコピーだけ）。
+            差し込める値はメールと同じです
+          </p>
+          {#if chatSearch.trim()}
+            <p class="hint mono">例: {buildSearchQuery(chatSearch, { kind: 'chat', title: '#調達', from: 'Slack', date: '2026-12-18' })}</p>
+          {/if}
         </div>
       </div>
     </div>

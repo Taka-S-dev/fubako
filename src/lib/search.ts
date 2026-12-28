@@ -56,6 +56,7 @@ function haystack(t: Task): string {
     t.name,
     t.memo,
     t.summary,
+    t.related.map((r) => `${r.title} ${r.from ?? ''}`).join(' '),
     t.tags.join(' '),
     t.date_prefix ?? '',
     t.checklist.map((i) => i.text).join(' '),
@@ -139,9 +140,15 @@ export function matchHint(task: Task, terms: SearchTerms): string | null {
   const memo = task.memo.toLowerCase();
   if (hidden.every((w) => memo.includes(w))) return '補足';
 
-  // 要約には、関連するメールの件名が書かれていることがある
   const summary = task.summary.toLowerCase();
   if (hidden.every((w) => summary.includes(w))) return '要約';
+
+  // 関連するメールやチャットの件名で当たったなら、その件名を出す
+  const related = task.related.find((r) => {
+    const lower = `${r.title} ${r.from ?? ''}`.toLowerCase();
+    return hidden.every((w) => lower.includes(w));
+  });
+  if (related) return related.title;
 
   return null;
 }
