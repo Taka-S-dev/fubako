@@ -207,6 +207,14 @@ fn move_dir(src: &Path, dest: &Path) -> Result<(), String> {
             format!("コピーに失敗したため中止しました（元のフォルダは変更されていません）: {e}"),
         ));
     }
+    // 移動元を消す前に、コピーが欠けていないかを確かめる。コピーの途中で
+    // 取りこぼしがあっても、ここで止まれば移動元は無傷で残る
+    if let Err(e) = same_tree(&src_c, &tmp) {
+        return Err(discard_copy(
+            &tmp,
+            format!("コピーが移動元と一致しないため中止しました（元のフォルダは変更されていません）: {e}"),
+        ));
+    }
     if let Err(e) = fs::rename(&tmp, dest) {
         return Err(discard_copy(
             &tmp,
@@ -235,7 +243,10 @@ fn discard_copy(tmp: &Path, message: String) -> String {
 
 fn copy_dir_recursive(src: &Path, dest: &Path) -> Result<(), String> {
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
-    for entry in fs::read_dir(src).map_err(|e| e.to_string())?.flatten() {
+    // 読めなかった項目を飛ばすと、コピーは成功扱いのまま移動元が消され、
+    // その項目だけがどこにも残らない。1 件でも読めなければ中止する
+    for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| format!("{} の中身を読めません: {e}", src.display()))?;
         let ty = entry.file_type().map_err(|e| e.to_string())?;
         let to = dest.join(entry.file_name());
         if ty.is_dir() {
@@ -245,6 +256,42 @@ fn copy_dir_recursive(src: &Path, dest: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// 2 つのフォルダに、同じ相対パスのファイルとフォルダが同じ大きさで揃っているか
+fn same_tree(src: &Path, copy: &Path) -> Result<(), String> {
+    let (a, b) = (tree_listing(src)?, tree_listing(copy)?);
+    if let Some((path, _)) = a.iter().find(|(path, size)| b.get(*path) != Some(size)) {
+        return Err(format!("{} がコピーされていません", path.display()));
+    }
+    if a.len() != b.len() {
+        return Err("コピー先に移動元に無い項目があります".to_string());
+    }
+    Ok(())
+}
+
+/// フォルダの中身を相対パスで並べる。ファイルは大きさ、フォルダは None
+fn tree_listing(root: &Path) -> Result<std::collections::BTreeMap<PathBuf, Option<u64>>, String> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+            let rel = path
+                .strip_prefix(root)
+                .map_err(|e| e.to_string())?
+                .to_path_buf();
+            if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+                out.insert(rel, None);
+                stack.push(path);
+            } else {
+                let len = entry.metadata().map_err(|e| e.to_string())?.len();
+                out.insert(rel, Some(len));
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn unique_dest(parent: &Path, folder_name: &str) -> PathBuf {
@@ -987,6 +1034,40 @@ mod tests {
         fs::create_dir(dir.path().join("x_2")).unwrap();
         assert_eq!(unique_dest(dir.path(), "x"), dir.path().join("x_3"));
         assert_eq!(unique_dest(dir.path(), "y"), dir.path().join("y"));
+    }
+
+    #[test]
+    fn copy_then_check_matches_the_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        fs::create_dir_all(src.join("sub").join("empty")).unwrap();
+        fs::write(src.join("a.txt"), "a").unwrap();
+        fs::write(src.join("sub").join("b.txt"), "bb").unwrap();
+        let copy = dir.path().join("copy");
+        copy_dir_recursive(&src, &copy).unwrap();
+        assert!(same_tree(&src, &copy).is_ok());
+    }
+
+    #[test]
+    fn check_catches_a_missing_or_short_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::write(src.join("a.txt"), "a").unwrap();
+        fs::write(src.join("sub").join("b.txt"), "bb").unwrap();
+        let copy = dir.path().join("copy");
+        copy_dir_recursive(&src, &copy).unwrap();
+
+        fs::remove_file(copy.join("sub").join("b.txt")).unwrap();
+        let err = same_tree(&src, &copy).unwrap_err();
+        assert!(err.contains("b.txt"), "{err}");
+
+        fs::write(copy.join("sub").join("b.txt"), "b").unwrap();
+        assert!(same_tree(&src, &copy).is_err());
+
+        fs::write(copy.join("sub").join("b.txt"), "bb").unwrap();
+        fs::write(copy.join("extra.txt"), "x").unwrap();
+        assert!(same_tree(&src, &copy).is_err());
     }
 
     #[test]
