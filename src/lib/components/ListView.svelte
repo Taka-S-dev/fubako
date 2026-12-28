@@ -1,5 +1,7 @@
 <script lang="ts">
-  import type { ListSortKey, ListViewState, Status, Task } from '$lib/types';
+  import type { ListColumn, ListSortKey, ListViewState, Status, Task } from '$lib/types';
+  import { HIDEABLE_COLUMNS } from '$lib/lastView';
+  import { SEPARATOR, type MenuItem } from '$lib/menu';
   import { daysSince, fmtDate, fmtPrefix, isOverdue, relativeDays } from '$lib/format';
   import { matchHint, tagsToShow, type SearchTerms } from '$lib/search';
   import type { DeepView } from '$lib/deep';
@@ -14,6 +16,7 @@
     onselect,
     onopen,
     oncontext,
+    onmenu,
     deep = null,
   }: {
     tasks: Task[];
@@ -29,6 +32,8 @@
     onselect: (t: Task, e: MouseEvent) => void;
     onopen: (t: Task) => void;
     oncontext: (e: MouseEvent, t: Task) => void;
+    /** 見出しの右クリックで出す、表示する列を選ぶメニュー */
+    onmenu: (e: MouseEvent, items: MenuItem[]) => void;
     /** ディープアーカイブの検索結果。頼まれたときだけ表の末尾に別の区切りで出す */
     deep?: DeepView | null;
   } = $props();
@@ -88,6 +93,36 @@
     { value: 'done', label: '完了' },
   ];
 
+  /** 列の名前。表示する列を選ぶメニューに出す */
+  const columnLabels: Record<ListColumn, string> = {
+    status: '状態',
+    date: '日付',
+    name: '作業名',
+    progress: '進捗',
+    due: '期限',
+    activity: '更新',
+    tags: 'タグ',
+  };
+  const show = (c: ListColumn) => !state.hiddenColumns.includes(c);
+  /** 出している列の数。全体にまたがる行（空のとき、ディープアーカイブの見出し）の幅に使う */
+  const visibleCount = $derived(7 - state.hiddenColumns.length);
+
+  /** 見出しの右クリック。要らない列を隠せば、作業名に幅を回せる */
+  function columnMenu(e: MouseEvent) {
+    const items: MenuItem[] = HIDEABLE_COLUMNS.map((c) => ({
+      label: `${show(c) ? '✓' : '　'} ${columnLabels[c]}`,
+      action: () => {
+        state.hiddenColumns = show(c)
+          ? [...state.hiddenColumns, c]
+          : state.hiddenColumns.filter((x) => x !== c);
+      },
+    }));
+    if (state.hiddenColumns.length) {
+      items.push(SEPARATOR, { label: 'すべての列を表示', action: () => (state.hiddenColumns = []) });
+    }
+    onmenu(e, items);
+  }
+
   const headers: { key: SortKey; label: string; cls?: string }[] = [
     { key: 'status', label: '状態' },
     { key: 'date', label: '日付' },
@@ -117,8 +152,8 @@
   <div class="table-scroll">
     <table>
       <thead>
-        <tr>
-          {#each headers as h (h.key)}
+        <tr oncontextmenu={columnMenu} title="右クリックで表示する列を選ぶ">
+          {#each headers.filter((h) => show(h.key as ListColumn)) as h (h.key)}
             <th>
               <button class="th-btn" onclick={() => setSort(h.key)}>
                 {h.label}
@@ -126,7 +161,7 @@
               </button>
             </th>
           {/each}
-          <th class="th-plain">タグ</th>
+          {#if show('tags')}<th class="th-plain">タグ</th>{/if}
         </tr>
       </thead>
       <tbody>
@@ -140,6 +175,7 @@
             ondblclick={() => onopen(t)}
             oncontextmenu={(e) => oncontext(e, t)}
           >
+            {#if show('status')}
             <td>
               <span class="st st-{t.status}">
                 <span class="st-dot"></span>{statusLabel[t.status]}
@@ -152,13 +188,17 @@
                   title="この日数、フォルダに動きがありません">放置 {daysSince(t.last_activity)}日</span
                 >{/if}
             </td>
+            {/if}
+            {#if show('date')}
             <td>{#if t.date_prefix}<span class="mono dim">{fmtPrefix(t.date_prefix)}</span>{:else}<span class="none">—</span>{/if}</td>
+            {/if}
             <td class="name-cell" title={t.path}>
               {t.name}
               {#if hints.get(t.path)}
                 <span class="hit">{hints.get(t.path)} に一致</span>
               {/if}
             </td>
+            {#if show('progress')}
             <td>
               {#if t.progress !== null && !t.archived}
                 <span class="mini-bar-wrap">
@@ -170,6 +210,8 @@
                 <span class="none">—</span>
               {/if}
             </td>
+            {/if}
+            {#if show('due')}
             <td>
               {#if t.due}
                 <span class="mono" class:overdue={!t.archived && isOverdue(t.due)}>
@@ -179,10 +221,14 @@
                 <span class="none">—</span>
               {/if}
             </td>
+            {/if}
+            {#if show('activity')}
             <td class="dim">
               {t.archived ? `完了 ${fmtDate(t.completed_at)}` : relativeDays(t.last_activity)}
             </td>
-            <td>
+            {/if}
+            {#if show('tags')}
+            <td class="tags-cell">
               {#each tagView.shown as tg (tg.tag)}<span class="tag" class:hit={tg.hit}>{tg.tag}</span
                 >{/each}
               <!-- 並べきれないぶんは数だけ出す。黙って省くと、付いていないように見える -->
@@ -190,16 +236,17 @@
                   >+{tagView.rest.length}</span
                 >{/if}
             </td>
+            {/if}
           </tr>
         {:else}
-          <tr><td colspan="7" class="empty">該当する作業はありません</td></tr>
+          <tr><td colspan={visibleCount} class="empty">該当する作業はありません</td></tr>
         {/each}
       </tbody>
       {#if deep}
         <!-- 並べ替えの対象にはしない。管理の外にあるので、開くか作業へ戻すかだけ -->
         <tbody class="deep">
           <tr class="deep-head">
-            <td colspan="7">
+            <td colspan={visibleCount + (show('tags') ? 0 : 1)}>
               <span class="deep-title">ディープアーカイブ</span>
               <span class="dim">
                 {#if deep.loading}探しています…{:else}{deep.tasks.length} 件{#if deep.capped}・上限で打ち切り（語を足して絞ってください）{/if}{/if}
@@ -216,21 +263,22 @@
                 title={t.path}
                 onclick={() => deep.onselect(t)}
               >
-                <td class="dim">ディープ</td>
-                <td class="mono dim">{fmtPrefix(t.date_prefix) ?? '—'}</td>
+                {#if show('status')}<td class="dim">ディープ</td>{/if}
+                {#if show('date')}<td class="mono dim">{fmtPrefix(t.date_prefix) ?? '—'}</td>{/if}
                 <td class="name-cell">
                   <span class="name">{t.name}</span>
                   {#if hint}<span class="hint">{hint} に一致</span>{/if}
                 </td>
-                <td colspan="2"></td>
-                <td class="dim">完了 {fmtDate(t.completed_at)}</td>
+                {#if show('progress') || show('due')}<td colspan={Number(show('progress')) + Number(show('due'))}></td>{/if}
+                {#if show('activity')}<td class="dim">完了 {fmtDate(t.completed_at)}</td>{/if}
+                <!-- 操作はタグの列に置く。タグの列を隠していても、開く・戻すは要るので出す -->
                 <td class="deep-acts">
                   <button onclick={(e) => { e.stopPropagation(); deep.onopen(t); }}>開く</button>
                   <button onclick={(e) => { e.stopPropagation(); deep.onrestore(t); }}>作業に戻す</button>
                 </td>
               </tr>
             {:else}
-              <tr><td colspan="7" class="empty">一致する作業はありません</td></tr>
+              <tr><td colspan={visibleCount + (show('tags') ? 0 : 1)} class="empty">一致する作業はありません</td></tr>
             {/each}
           {/if}
         </tbody>
@@ -391,10 +439,20 @@
     color: var(--ink);
   }
   /* 余った幅は作業名が受け取る。ほかの列は中身の幅に縮み、長い名前だけが省略される */
+  /* 作業名には表の幅の4割を回す。全部を回すと、広い画面や列を隠したときに作業名の後ろだけが
+     大きく空いて、ほかの列が右の端に追いやられる。余りは列のあいだに均等に配られる。
+     狭いときも全角16字ぶんより狭くはせず、収まらなければ表ごと横にスクロールする */
   .name-cell {
-    width: 100%;
+    width: 40%;
     max-width: 0;
+    min-width: 17em;
     font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* タグはたくさん付くと列を押し広げる。上限を設け、あふれたぶんは省く（全部は詳細で見られる） */
+  .tags-cell {
+    max-width: 16em;
     overflow: hidden;
     text-overflow: ellipsis;
   }

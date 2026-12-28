@@ -47,10 +47,11 @@
     statusFilter: 'all',
     sortKey: lastView.sortKey,
     sortAsc: lastView.sortAsc,
+    hiddenColumns: lastView.hiddenColumns,
   });
   $effect(() => {
-    const { sortKey, sortAsc } = listState;
-    const json = JSON.stringify({ view, sortKey, sortAsc });
+    const { sortKey, sortAsc, hiddenColumns } = listState;
+    const json = JSON.stringify({ view, sortKey, sortAsc, hiddenColumns });
     try {
       localStorage.setItem(VIEW_KEY, json);
     } catch {
@@ -1250,6 +1251,7 @@
           onselect={selectCard}
           onopen={openCard}
           oncontext={taskMenu}
+          onmenu={openMenu}
           {deep}
         />
       {:else if view === 'cal'}

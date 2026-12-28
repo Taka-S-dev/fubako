@@ -7,7 +7,12 @@ export interface ListViewState {
   statusFilter: 'all' | Status;
   sortKey: ListSortKey;
   sortAsc: boolean;
+  /** 隠している列。作業名は隠せない */
+  hiddenColumns: ListColumn[];
 }
+
+/** リストの列 */
+export type ListColumn = 'status' | 'date' | 'name' | 'progress' | 'due' | 'activity' | 'tags';
 
 export interface CalendarViewState {
   year: number;
