@@ -1343,6 +1343,85 @@
         onclose={() => (summaryExpanded = false)}
       />
     {/if}
+  </section>
+
+
+  <section class="checklist">
+    <h3>やること</h3>
+    {#if checklist.length === 0 && !task.archived}
+      <p class="hint">追加すると、消化状況から進捗を自動計算します</p>
+    {/if}
+
+    {#if checklist.length > 0}
+      <ul class="items">
+        {#each checklist as item, i (i)}
+          <li class:done={item.done}>
+            <input
+              type="checkbox"
+              checked={item.done}
+              onchange={() => toggleItem(i)}
+              aria-label={item.text}
+            />
+            {#if editingItem === i}
+              <input
+                class="item-edit"
+                bind:this={editingInput}
+                bind:value={editingText}
+                onkeydown={onEditItemKeydown}
+                onblur={commitEditItem}
+                aria-label="やることの文言"
+              />
+            {:else}
+              <button class="item-text" onclick={() => startEditItem(i)} title="クリックで編集">
+                {item.text}
+              </button>
+            {/if}
+            <span class="est-wrap">
+              <input
+                class="est mono"
+                type="text"
+                placeholder="見積"
+                title="見積。1.5h / 90m / 1h30m / 45分 など。単位なしの数値は分。↑↓で15分刻み"
+                value={item.estimate_min != null ? fmtDurationCompact(item.estimate_min) : ''}
+                onchange={(e) => setEstimate(i, e.currentTarget.value)}
+                onkeydown={(e) => onEstimateKeydown(e, i)}
+              />
+              <span class="steppers">
+                <button
+                  class="step"
+                  onclick={() => stepEstimate(i, 15)}
+                  aria-label="見積を15分増やす"
+                  tabindex="-1">▴</button
+                >
+                <button
+                  class="step"
+                  onclick={() => stepEstimate(i, -15)}
+                  aria-label="見積を15分減らす"
+                  tabindex="-1">▾</button
+                >
+              </span>
+            </span>
+            <button class="icon-btn" onclick={() => removeItem(i)} aria-label="削除" title="削除">
+              ✕
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    <div class="add-row">
+      <input
+        class="field"
+        bind:value={newItemText}
+        placeholder="やることを追加（Enter）"
+        onkeydown={(e) => e.key === 'Enter' && addItem()}
+      />
+      <button class="btn" onclick={addItem} disabled={!newItemText.trim()}>追加</button>
+    </div>
+  </section>
+
+  <!-- 補足はやることの後ろに置く。次に手を動かすことのほうが、書き添えより先に見たい -->
+  <section class="meta memo-section">
     <div class="row memo-row">
       <!-- 広げるボタンは「補足」の見出しの下に置き、どの欄のものか読めるようにする -->
       <div class="memo-label">
@@ -1510,80 +1589,6 @@
         }}
       />
       <button class="btn" onclick={addLink}>追加</button>
-    </div>
-  </section>
-
-  <section class="checklist">
-    <h3>やること</h3>
-    {#if checklist.length === 0 && !task.archived}
-      <p class="hint">追加すると、消化状況から進捗を自動計算します</p>
-    {/if}
-
-    {#if checklist.length > 0}
-      <ul class="items">
-        {#each checklist as item, i (i)}
-          <li class:done={item.done}>
-            <input
-              type="checkbox"
-              checked={item.done}
-              onchange={() => toggleItem(i)}
-              aria-label={item.text}
-            />
-            {#if editingItem === i}
-              <input
-                class="item-edit"
-                bind:this={editingInput}
-                bind:value={editingText}
-                onkeydown={onEditItemKeydown}
-                onblur={commitEditItem}
-                aria-label="やることの文言"
-              />
-            {:else}
-              <button class="item-text" onclick={() => startEditItem(i)} title="クリックで編集">
-                {item.text}
-              </button>
-            {/if}
-            <span class="est-wrap">
-              <input
-                class="est mono"
-                type="text"
-                placeholder="見積"
-                title="見積。1.5h / 90m / 1h30m / 45分 など。単位なしの数値は分。↑↓で15分刻み"
-                value={item.estimate_min != null ? fmtDurationCompact(item.estimate_min) : ''}
-                onchange={(e) => setEstimate(i, e.currentTarget.value)}
-                onkeydown={(e) => onEstimateKeydown(e, i)}
-              />
-              <span class="steppers">
-                <button
-                  class="step"
-                  onclick={() => stepEstimate(i, 15)}
-                  aria-label="見積を15分増やす"
-                  tabindex="-1">▴</button
-                >
-                <button
-                  class="step"
-                  onclick={() => stepEstimate(i, -15)}
-                  aria-label="見積を15分減らす"
-                  tabindex="-1">▾</button
-                >
-              </span>
-            </span>
-            <button class="icon-btn" onclick={() => removeItem(i)} aria-label="削除" title="削除">
-              ✕
-            </button>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-
-    <div class="add-row">
-      <input
-        class="field"
-        bind:value={newItemText}
-        placeholder="やることを追加（Enter）"
-        onkeydown={(e) => e.key === 'Enter' && addItem()}
-      />
-      <button class="btn" onclick={addItem} disabled={!newItemText.trim()}>追加</button>
     </div>
   </section>
 
