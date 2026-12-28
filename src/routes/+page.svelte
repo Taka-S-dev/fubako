@@ -91,12 +91,24 @@
   let obArchive = $state('');
 
   let toastSeq = 0;
+  /** 同時に残しておくエラーの数。古いものから消す */
+  const MAX_ERRORS = 3;
   function toast(msg: string, kind: 'info' | 'error' = 'info') {
     const id = ++toastSeq;
     toasts.push({ id, msg, kind });
-    setTimeout(() => {
-      toasts = toasts.filter((t) => t.id !== id);
-    }, 4000);
+    // エラーは押すまで残す。長い文は4秒では読み切れず、読む前に消えると何が起きたか分からない
+    if (kind === 'error') {
+      const errors = toasts.filter((t) => t.kind === 'error');
+      if (errors.length > MAX_ERRORS) {
+        const drop = new Set(errors.slice(0, errors.length - MAX_ERRORS).map((t) => t.id));
+        toasts = toasts.filter((t) => !drop.has(t.id));
+      }
+      return;
+    }
+    setTimeout(() => dismissToast(id), 4000);
+  }
+  function dismissToast(id: number) {
+    toasts = toasts.filter((t) => t.id !== id);
   }
 
   // 地の明暗は設定が「自動」なら OS に従う。app.html が先に OS の値を
@@ -1285,9 +1297,20 @@
     <ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
   {/if}
 
-  <div class="toasts">
+  <!-- 読み上げは並べる枠で知らせる。エラーは押して閉じるボタンなので、そちらには役割を付けられない -->
+  <div class="toasts" aria-live="polite">
     {#each toasts as t (t.id)}
-      <div class="toast" class:error={t.kind === 'error'}>{t.msg}</div>
+      {#if t.kind === 'error'}
+        <button
+          class="toast error"
+          title="クリックで閉じる"
+          onclick={() => dismissToast(t.id)}
+        >
+          <span>{t.msg}</span><span class="toast-x" aria-hidden="true">✕</span>
+        </button>
+      {:else}
+        <div class="toast">{t.msg}</div>
+      {/if}
     {/each}
   </div>
 </div>
@@ -1384,8 +1407,27 @@
     box-shadow: var(--shadow-lift);
     animation: rise 0.18s ease;
   }
+  /* エラーは押すまで残るので、閉じられることが分かる形にする。長い文は折り返して読ませる */
   .toast.error {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    max-width: min(640px, 90vw);
+    border: none;
+    border-radius: 12px;
     background: var(--red);
+    font: inherit;
+    font-size: 12.5px;
+    line-height: 1.5;
+    text-align: left;
+    cursor: pointer;
+  }
+  .toast-x {
+    flex: none;
+    opacity: 0.75;
+  }
+  .toast.error:hover .toast-x {
+    opacity: 1;
   }
   @keyframes rise {
     from {
