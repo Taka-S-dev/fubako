@@ -1,5 +1,19 @@
 <script lang="ts">
-  import { applyTagToQuery, filterLabel, hasTerms, parseTerms, tagSuggestions } from '$lib/search';
+  import {
+    applyCommandToQuery,
+    applyDateToQuery,
+    applyNameToQuery,
+    applyTagToQuery,
+    commandSuggestions,
+    dateSuggestions,
+    filterLabel,
+    hasTerms,
+    nameSuggestions,
+    parseTerms,
+    tagMatches,
+    type DateOption,
+    type NameOption,
+  } from '$lib/search';
   import type { ViewName } from '$lib/types';
   import WindowControls from './WindowControls.svelte';
 
@@ -8,6 +22,8 @@
     view = $bindable(),
     configured,
     alltags,
+    alldates,
+    allnames,
     pinned,
     total,
     shown,
@@ -28,6 +44,10 @@
     configured: boolean;
     /** 入力中の #タグ に対する候補。使用頻度順 */
     alltags: string[];
+    /** `日付:` に対する候補。作業がある月と年を新しい順に */
+    alldates: DateOption[];
+    /** `名前:` に対する候補。ほかの条件で絞った作業の名前 */
+    allnames: NameOption[];
     pinned: boolean;
     total: number;
     shown: number;
@@ -59,11 +79,80 @@
 
   let searchEl: HTMLInputElement | undefined = $state();
   let focused = $state(false);
-  let highlight = $state(-1);
+  // 候補が出たら、いちばん上をはじめから選んでおく。Enter ですぐ決まる（fzf と同じ）
+  let highlight = $state(0);
   let dismissed = $state(false);
 
   const terms = $derived(parseTerms(query));
-  const suggestions = $derived(focused && !dismissed ? tagSuggestions(query, alltags) : []);
+  /**
+   * 入力中の語に対する候補。`#` ならタグ、`日付:` なら作業がある月と年、`名前:` なら作業名。
+   * 打った文字が順に含まれていれば残し（曖昧一致）、一致した文字の位置を hits に持つ
+   */
+  type Suggestion = {
+    key: string;
+    label: string;
+    hits: number[];
+    count?: number;
+    /** 右に添える小さな文字（作業名の日付） */
+    note?: string;
+    apply: () => string;
+  };
+  const tagItems = $derived(tagMatches(query, alltags));
+  const tagMode = $derived(tagItems.length > 0);
+  const commandMode = $derived(commandSuggestions(query).length > 0);
+  const suggestions = $derived.by((): Suggestion[] => {
+    if (!focused || dismissed) return [];
+    // `/` なら絞り方を選ぶ。選ぶと書き方が入り、続けてその値の候補に切り替わる
+    if (commandMode) {
+      return commandSuggestions(query).map((c) => ({
+        key: c.label,
+        label: c.label,
+        hits: c.hits,
+        note: c.text,
+        apply: () => applyCommandToQuery(query, c.insert),
+      }));
+    }
+    if (tagMode) {
+      return tagItems.map((t) => ({
+        key: t.value,
+        label: t.value,
+        hits: t.hits,
+        apply: () => applyTagToQuery(query, t.value),
+      }));
+    }
+    const names = nameSuggestions(query, allnames);
+    if (names.length) {
+      return names.map((n, i) => ({
+        key: `${n.value}\u0000${i}`,
+        label: n.value,
+        hits: n.hits,
+        note: n.date,
+        apply: () => applyNameToQuery(query, n.value),
+      }));
+    }
+    return dateSuggestions(query, alldates).map((d) => ({
+      key: d.value,
+      label: d.value,
+      hits: d.hits,
+      count: d.count,
+      apply: () => applyDateToQuery(query, d.value),
+    }));
+  });
+  /** 候補が減って選んでいた位置が外れたら、いちばん下に寄せる */
+  const active = $derived(Math.min(highlight, suggestions.length - 1));
+
+  /** 候補の文字を、一致した文字とそれ以外に分ける */
+  function segments(label: string, hits: number[]): { text: string; hit: boolean }[] {
+    const set = new Set(hits);
+    const out: { text: string; hit: boolean }[] = [];
+    for (let i = 0; i < label.length; i++) {
+      const hit = set.has(i);
+      const last = out[out.length - 1];
+      if (last && last.hit === hit) last.text += label[i];
+      else out.push({ text: label[i], hit });
+    }
+    return out;
+  }
 
   /** Ctrl+F や `/` から呼ばれる */
   export function focusSearch(select = false) {
@@ -76,9 +165,9 @@
     searchEl?.focus();
   }
 
-  function applySuggestion(tag: string) {
-    query = applyTagToQuery(query, tag);
-    highlight = -1;
+  function applySuggestion(item: Suggestion) {
+    query = item.apply();
+    highlight = 0;
     searchEl?.focus();
   }
 
@@ -88,22 +177,23 @@
       // 候補を閉じるだけで、絞り込みは解除しない
       e.stopPropagation();
       dismissed = true;
-      highlight = -1;
+      highlight = 0;
       return;
     }
     if (!suggestions.length) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       e.stopPropagation();
-      highlight = Math.min(highlight + 1, suggestions.length - 1);
+      highlight = Math.min(active + 1, suggestions.length - 1);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       e.stopPropagation();
-      highlight = Math.max(highlight - 1, -1);
-    } else if (e.key === 'Enter' && highlight >= 0) {
+      highlight = Math.max(active - 1, 0);
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      // Tab でも決める。候補が出ている間に Tab で次の欄へ移ると、打ちかけの語が残る
       e.preventDefault();
       e.stopPropagation();
-      applySuggestion(suggestions[highlight]);
+      applySuggestion(suggestions[active]);
     }
   }
 </script>
@@ -125,11 +215,11 @@
       class:filtering={!!query}
       bind:this={searchEl}
       bind:value={query}
-      placeholder="検索（Ctrl+F）"
+      placeholder="検索（Ctrl+F）　/ で絞り方を選ぶ"
       disabled={!configured}
       oninput={() => {
         dismissed = false;
-        highlight = -1;
+        highlight = 0;
       }}
       onkeydown={onSearchKeydown}
       onfocus={() => (focused = true)}
@@ -170,28 +260,36 @@
       </svg>
     </button>
     </div>
-    <!-- 書き方は欄に入ったときだけ出す。プレースホルダーに書くと、打ち始めた途端に消えるうえ、
-         ふだんは画面で一番目立つ場所を説明文が占める -->
-    {#if focused && !query}
-      <p class="search-hint">
-        <span><kbd>#タグ</kbd> タグだけ</span>
-        <span><kbd>-語</kbd> 除外</span>
-        <span>語を並べると、すべてを含むもの</span>
-      </p>
-    {/if}
+    <!-- 書き方の一覧は常には出さない。欄に入るたびに出すと、覚えた後は一覧を隠すだけになる。
+         入口はプレースホルダーの「/ で絞り方を選ぶ」だけにし、/ を打てば候補と書き方が出る -->
     {#if suggestions.length > 0}
       <ul class="search-suggest">
-        {#each suggestions as tag, i (tag)}
+        {#each suggestions as item, i (item.key)}
           <li>
             <button
-              class:active={i === highlight}
+              class:active={i === active}
               onmousedown={(e) => e.preventDefault()}
-              onclick={() => applySuggestion(tag)}
+              onclick={() => applySuggestion(item)}
+              onmousemove={() => (highlight = i)}
             >
-              <span class="hash">#</span>{tag}
+              <span class="sugg-label"
+                >{#if tagMode}<span class="hash">#</span>{/if}{#each segments(item.label, item.hits) as seg, j (j)}{#if seg.hit}<mark
+                      >{seg.text}</mark
+                    >{:else}{seg.text}{/if}{/each}</span
+              >
+              {#if item.count !== undefined}<span class="sugg-count">{item.count} 件</span>{/if}
+              {#if item.note}<span class="sugg-count" class:mono={!commandMode}>{item.note}</span>{/if}
             </button>
           </li>
         {/each}
+        <!-- 詳しい書き方は、知りたくて / を打ったときだけ見せる。いつも出すと一覧を隠す -->
+        {#if commandMode}
+          <li class="sugg-foot">
+            <span><kbd>"A社 見積"</kbd> 空白ごと探す</span>
+            <span><kbd>-下書き</kbd> 含むものを除く</span>
+            <span>語を並べると、すべてを含むもの</span>
+          </li>
+        {/if}
       </ul>
     {/if}
   </div>
@@ -406,33 +504,25 @@
     align-items: center;
     gap: 2px;
   }
-  .search-hint {
-    position: absolute;
-    top: calc(100% + 4px);
-    left: 12px;
-    right: 12px;
-    z-index: 30;
-    margin: 0;
-    padding: 7px 12px;
+  /* / の候補の下に添える書き方。押せないので、候補より小さく沈める */
+  .sugg-foot {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 16px;
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow-lift);
-    font-size: 11.5px;
-    color: var(--ink-2);
-    pointer-events: none;
-  }
-  .search-hint kbd {
-    font-family: var(--mono);
+    gap: 2px 14px;
+    margin-top: 4px;
+    padding: 6px 10px 4px;
+    border-top: 1px solid var(--line);
     font-size: 11px;
+    color: var(--ink-3);
+  }
+  .sugg-foot kbd {
+    font-family: var(--mono);
+    font-size: 10.5px;
     padding: 0 4px;
     border: 1px solid var(--line);
     border-radius: 4px;
     background: var(--surface-2);
-    color: var(--ink);
+    color: var(--ink-2);
   }
   .clear {
     border: none;
@@ -472,6 +562,21 @@
   .search-suggest button:hover,
   .search-suggest button.active {
     background: var(--manila-soft);
+  }
+  .search-suggest button {
+    display: flex;
+    align-items: baseline;
+  }
+  /* 打った文字に一致したところ。fzf と同じく、選ぶ手がかりとして色で示す */
+  .search-suggest mark {
+    background: none;
+    color: var(--manila-ink);
+    font-weight: 700;
+  }
+  .sugg-count {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--ink-3);
   }
   .search-suggest .hash {
     color: var(--manila);

@@ -6,7 +6,7 @@
   import { ask, open as openDialog } from '@tauri-apps/plugin-dialog';
   import { api, isConflict, isInUse, saveErrorText } from '$lib/api';
   import { CardDrag } from '$lib/dnd.svelte';
-  import { collectTags, filterTasks, hasTerms, matchHint, parseTerms } from '$lib/search';
+  import { collectTags, dateOptionsFor, nameOptionsFor, filterTasks, hasTerms, matchHint, parseTerms } from '$lib/search';
   import { SEPARATOR, wantsNativeMenu, type MenuItem, type OpenMenu } from '$lib/menu';
   import { linkLabel } from '$lib/links';
   import { parseLastView } from '$lib/lastView';
@@ -170,6 +170,10 @@
    */
   let activeFilter = $state<SavedFilter | null>(null);
   const activeTerms = $derived(activeFilter ? parseTerms(activeFilter.query) : null);
+  // 日付と作業名の候補は、漏斗と検索欄のほかの条件で絞った後の作業から出す
+  const candidateBase = $derived(activeTerms ? filterTasks(tasks, activeTerms) : tasks);
+  const allDates = $derived(dateOptionsFor(candidateBase, query));
+  const allNames = $derived(nameOptionsFor(candidateBase, query));
   /** 漏斗の絞り込みを先に掛け、その上に検索欄の語を重ねる */
   const filtered = $derived(
     filterTasks(activeTerms ? filterTasks(tasks, activeTerms) : tasks, terms)
@@ -1241,6 +1245,8 @@
       bind:view
       {configured}
       alltags={allTags}
+      alldates={allDates}
+      allnames={allNames}
       {pinned}
       total={tasks.length}
       shown={filtered.length}
