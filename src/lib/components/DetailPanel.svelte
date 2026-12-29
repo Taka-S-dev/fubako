@@ -343,7 +343,15 @@
   let formTitle = $state('');
   let formFrom = $state('');
   let formDate = $state('');
-  let relatedTitleInput: HTMLInputElement | undefined = $state();
+  let relatedTitleInput: HTMLTextAreaElement | undefined = $state();
+  /** 種類ごとの書き方の例。種類の欄を狭く保つため、「その他」の説明もここに出す */
+  const FORM_HINTS: Record<string, { title: string; from: string }> = {
+    mail: { title: 'メールの件名', from: '差出人・宛先' },
+    event: { title: '予定名', from: '相手・主催' },
+    chat: { title: 'スレッド名・チャンネル名', from: 'ツール名・相手' },
+    other: { title: '内容（口頭・電話など）', from: '相手' },
+  };
+  const formHint = $derived(FORM_HINTS[formKind] ?? FORM_HINTS.other);
 
   function startAddRelated() {
     formKind = 'mail';
@@ -372,7 +380,8 @@
   function commitRelatedForm() {
     const index = relatedForm;
     if (index === null) return;
-    const title = formTitle.trim();
+    // 件名の欄は折り返して全体を見せるが、貼り付けで入った改行は1行に戻す
+    const title = formTitle.replace(/\s*[\r\n]+\s*/g, ' ').trim();
     if (!title) {
       relatedTitleInput?.focus();
       return;
@@ -1180,38 +1189,35 @@
       {#if relatedForm !== null}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <div class="related-form" role="group" aria-label="関連の項目" onkeydown={onRelatedFormKeydown}>
+          <!-- 件名はいちばん長いので1行を使い、長ければ折り返して全体を見せる -->
+          <textarea
+            class="field related-title"
+            rows="1"
+            bind:this={relatedTitleInput}
+            bind:value={formTitle}
+            placeholder={formHint.title}
+            aria-label="件名"
+          ></textarea>
           <div class="related-form-line">
             <select class="field related-kind" bind:value={formKind} aria-label="種類">
               <option value="mail">メール</option>
               <option value="event">予定</option>
               <option value="chat">チャット</option>
-              <option value="other">その他（口頭・電話など）</option>
+              <option value="other">その他</option>
               {#if !['mail', 'event', 'chat', 'other'].includes(formKind)}
                 <option value={formKind}>{formKind}</option>
               {/if}
             </select>
-            <input
-              class="field"
-              bind:this={relatedTitleInput}
-              bind:value={formTitle}
-              placeholder="件名・予定名・スレッド名"
-              aria-label="件名"
-            />
+            <input class="field" bind:value={formFrom} placeholder={formHint.from} aria-label="相手" />
           </div>
           <div class="related-form-line">
-            <input
-              class="field"
-              bind:value={formFrom}
-              placeholder="相手（チャットはツール名も）"
-              aria-label="相手"
-            />
             <input class="field related-date" type="date" bind:value={formDate} aria-label="日付" />
-          </div>
-          <div class="related-form-buttons">
-            <button class="btn" onclick={() => (relatedForm = null)}>やめる</button>
-            <button class="btn primary" onclick={commitRelatedForm} disabled={!formTitle.trim()}
-              >{relatedForm >= 0 ? '保存' : '追加'}</button
-            >
+            <div class="related-form-buttons">
+              <button class="btn" onclick={() => (relatedForm = null)}>やめる</button>
+              <button class="btn primary" onclick={commitRelatedForm} disabled={!formTitle.trim()}
+                >{relatedForm >= 0 ? '保存' : '追加'}</button
+              >
+            </div>
           </div>
         </div>
       {/if}
@@ -1859,25 +1865,38 @@
     display: flex;
     gap: 6px;
   }
-  .related-form-line .field {
+  .related-form-line .field,
+  .related-title {
     min-width: 0;
     padding: 5px 8px;
     font-size: 12px;
+  }
+  .related-form-line .field:not(.related-kind, .related-date) {
+    flex: 1;
+  }
+  /* 件名は書いた長さに合わせて伸ばす。Enter は改行ではなく決定に使う */
+  textarea.field.related-title {
+    resize: none;
+    field-sizing: content;
+    min-height: calc(1lh + 12px);
+    max-height: calc(4lh + 12px);
   }
   .related-kind {
     flex: none;
     width: auto;
   }
+  /* 狭いパネルではボタンに幅を譲る */
   .related-date {
-    flex: none;
-    width: 140px;
+    flex: 0 1 140px;
   }
   .related-form-buttons {
     display: flex;
-    justify-content: flex-end;
+    flex: none;
     gap: 6px;
+    margin-left: auto;
   }
   .related-form-buttons .btn {
+    white-space: nowrap;
     padding: 4px 10px;
     font-size: 12px;
   }
