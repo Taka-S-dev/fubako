@@ -28,6 +28,9 @@ export const api = {
   setConfig: (config: AppConfig) => invoke<string | null>('set_config', { config }),
   takeStartupWarning: () => invoke<string | null>('take_startup_warning'),
   /** fubako:// で届いたリンクのうち、まだ受け取っていない最後の1件。読んだら消える */
+  /** 窓を小さくして付箋にする／元の大きさと位置に戻す */
+  enterCompact: () => invoke<void>('enter_compact'),
+  leaveCompact: () => invoke<void>('leave_compact'),
   takePendingLink: () => invoke<PendingLink | null>('take_pending_link'),
   listTasks: () => invoke<Task[]>('list_tasks'),
   /** 検索中に頼まれたときだけ呼ぶ。普段の一覧には入れない */

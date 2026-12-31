@@ -121,6 +121,8 @@ pub fn run() {
             ops::get_autostart,
             ops::set_autostart,
             deeplink::take_pending_link,
+            window::enter_compact,
+            window::leave_compact,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

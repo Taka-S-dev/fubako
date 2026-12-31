@@ -16,6 +16,7 @@
   } from '$lib/search';
   import type { ViewName } from '$lib/types';
   import WindowControls from './WindowControls.svelte';
+  import CompactIcon from './CompactIcon.svelte';
 
   let {
     query = $bindable(),
@@ -24,7 +25,6 @@
     alltags,
     alldates,
     allnames,
-    pinned,
     total,
     shown,
     showFilterBar,
@@ -37,7 +37,7 @@
     deepShown,
     ondeep,
     onsettings,
-    ontogglepin,
+    oncompact,
   }: {
     query: string;
     view: ViewName;
@@ -48,7 +48,6 @@
     alldates: DateOption[];
     /** `名前:` に対する候補。ほかの条件で絞った作業の名前 */
     allnames: NameOption[];
-    pinned: boolean;
     total: number;
     shown: number;
     showFilterBar: boolean;
@@ -67,7 +66,8 @@
     /** ディープアーカイブも探す */
     ondeep: () => void;
     onsettings: () => void;
-    ontogglepin: () => void;
+    /** 付箋にする */
+    oncompact: () => void;
   } = $props();
 
   const views: { id: ViewName; label: string }[] = [
@@ -304,31 +304,6 @@
     >
       ＋<span class="new-label">新しい作業</span>
     </button>
-    <button
-      class="btn gear"
-      class:pinned
-      onclick={ontogglepin}
-      aria-pressed={pinned}
-      aria-label="常に最前面に表示"
-      title={pinned ? '常に最前面: オン' : '常に最前面に表示'}
-    >
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill={pinned ? 'currentColor' : 'none'}
-        stroke="currentColor"
-        stroke-width="1.8"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M12 17v5" />
-        <path
-          d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"
-        />
-      </svg>
-    </button>
     <!-- タスクに属さない場所への入口。一覧の中身は親が組み立てる -->
     <button
       class="btn gear"
@@ -368,6 +343,17 @@
           d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
         />
       </svg>
+    </button>
+    <!-- 窓の大きさを変える操作なので、最小化・最大化の隣に置く。付箋の「元の大きさに戻す」も
+         窓のボタンのすぐ左にあり、行きと帰りが同じ場所にそろう -->
+    <button
+      class="btn gear"
+      onclick={oncompact}
+      disabled={!configured}
+      aria-label="付箋にする"
+      title="付箋にする（小さくして手前に置く）"
+    >
+      <CompactIcon />
     </button>
   </div>
   <div class="caption">
@@ -667,11 +653,6 @@
     font-weight: 700;
     line-height: 13px;
     text-align: center;
-  }
-  .gear.pinned {
-    background: var(--manila-soft);
-    border-color: var(--manila);
-    color: var(--manila-ink);
   }
 
   /* 付箋のように細くしたときは、ヘッダーを削って一覧に幅を渡す */

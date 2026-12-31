@@ -299,6 +299,13 @@ pub struct AppConfig {
     pub theme: Theme,
     #[serde(default)]
     pub window: Option<WindowState>,
+    /// 付箋にする前の大きさと位置。付箋のまま終了しても、次の起動で元の大きさに戻せる。
+    /// 拡大率の違う画面へ動かしてから戻しても狂わないよう、`window` と違い実ピクセルで持つ
+    #[serde(default)]
+    pub full_window: Option<WindowState>,
+    /// 前に付箋を置いていた場所。次に付箋にしたとき同じ所に出す。こちらも実ピクセル
+    #[serde(default)]
+    pub compact_window: Option<WindowState>,
     /// 隠し設定: ウィンドウタイトルとヘッダー表記を置き換える。
     /// 設定UIには出さず config.json の直接編集でのみ変更する。空文字で表記を消す
     #[serde(default)]
@@ -369,6 +376,8 @@ impl Default for AppConfig {
             saved_filters: Vec::new(),
             theme: Theme::default(),
             window: None,
+            full_window: None,
+            compact_window: None,
             display_name: None,
             deep_archive_root: None,
             deep_archive_months: default_deep_archive_months(),

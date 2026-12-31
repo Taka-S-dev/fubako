@@ -429,9 +429,15 @@ pub async fn get_config(state: State<'_, AppState>) -> Result<AppConfig, String>
 pub async fn set_config(
     app: AppHandle,
     state: State<'_, AppState>,
-    config: AppConfig,
+    mut config: AppConfig,
 ) -> Result<Option<String>, String> {
     validate_roots(&config)?;
+    // 画面が持つ設定は読み込んだときのもの。窓の場所はその後にこちらで変えている
+    {
+        let current = state.config.lock().unwrap();
+        config.full_window = current.full_window;
+        config.compact_window = current.compact_window;
+    }
     if let Some(raw) = config.export_md.as_deref().filter(|s| !s.trim().is_empty()) {
         crate::export::check_target(raw, &config)?;
     }

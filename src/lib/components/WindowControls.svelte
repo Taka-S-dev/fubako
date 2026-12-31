@@ -6,6 +6,9 @@
   // 形と大きさは Windows 11 のボタンに合わせ、記号も OS の字体で描く。
   // 移動・端への吸着・ダブルクリックでの最大化は、置き場所の帯に
   // data-tauri-drag-region を付けて Windows の移動処理に任せる
+  // 付箋では「元の大きさに戻す」と紛らわしいので、最大化は出さない
+  let { maximizable = true }: { maximizable?: boolean } = $props();
+
   const win = getCurrentWindow();
   let maximized = $state(false);
   // ほかのウィンドウを選んでいる間は、OS のタイトルバーと同じく記号を薄くする
@@ -29,14 +32,16 @@
   <button tabindex="-1" aria-label="最小化" title="最小化" onclick={() => win.minimize()}>
     &#xE921;
   </button>
-  <button
-    tabindex="-1"
-    aria-label={maximized ? '元に戻す' : '最大化'}
-    title={maximized ? '元に戻す (縮小)' : '最大化'}
-    onclick={() => win.toggleMaximize()}
-  >
-    {maximized ? '\uE923' : '\uE922'}
-  </button>
+  {#if maximizable}
+    <button
+      tabindex="-1"
+      aria-label={maximized ? '元に戻す' : '最大化'}
+      title={maximized ? '元に戻す (縮小)' : '最大化'}
+      onclick={() => win.toggleMaximize()}
+    >
+      {maximized ? '\uE923' : '\uE922'}
+    </button>
+  {/if}
   <!-- 閉じてもトレイに残る。動きはこれまでの OS のボタンと同じ -->
   <button class="close" tabindex="-1" aria-label="閉じる" title="閉じる" onclick={() => win.close()}>
     &#xE8BB;

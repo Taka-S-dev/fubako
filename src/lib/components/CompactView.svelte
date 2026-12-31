@@ -1,5 +1,6 @@
 <script lang="ts">
   import WindowControls from './WindowControls.svelte';
+  import CompactIcon from './CompactIcon.svelte';
   import type { Task } from '$lib/types';
   import { daysSince, isOverdue } from '$lib/format';
   import { byPriorityThenActivity, isPriority } from '$lib/priority';
@@ -9,12 +10,15 @@
     tasks,
     pinned,
     ontogglepin,
+    onexpand,
     onopen,
     oncontext,
   }: {
     tasks: Task[];
     pinned: boolean;
     ontogglepin: () => void;
+    /** 元の大きさに戻す */
+    onexpand: () => void;
     /** 行を押したときの動作。付箋から作業へ入る唯一の経路 */
     onopen: (t: Task) => void;
     /** 行の右クリック。フォルダのほかに、参照もここから開ける */
@@ -57,8 +61,11 @@
         />
       </svg>
     </button>
+    <button class="expand" onclick={onexpand} aria-label="元の大きさに戻す" title="元の大きさに戻す">
+      <CompactIcon back />
+    </button>
     <div class="caption">
-      <WindowControls />
+      <WindowControls maximizable={false} />
     </div>
   </header>
 
@@ -127,6 +134,17 @@
     flex: 1;
     font-size: 11px;
     color: var(--ink-2);
+  }
+  .expand {
+    display: inline-flex;
+    padding: 4px;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .expand:hover {
+    background: var(--surface-2);
   }
   .pin {
     border: 1px solid transparent;

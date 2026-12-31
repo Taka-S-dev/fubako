@@ -974,17 +974,35 @@
     await handleSaveSettings({ ...config, work_root: obWork, archive_root: obArchive }, autostart);
   }
 
-  // 付箋のように脇へ置いておくためのモード。ウィンドウは細く縮められる
-  // 付箋のように脇へ置いておくためのモード。ウィンドウは細く縮められる
+  /** 常に最前面に出しているか。付箋のあいだだけ使う */
   let pinned = $state(false);
-  async function togglePinned() {
-    const next = !pinned;
+  async function setPinned(next: boolean) {
+    if (pinned === next) return;
     try {
       await getCurrentWindow().setAlwaysOnTop(next);
       pinned = next;
     } catch (e) {
       toast(String(e), 'error');
     }
+  }
+
+  // 付箋でなくなったら最前面を解く。大きい窓には解くボタンが無く、
+  // 手で広げたときや最大化したときに、ほかの窓を覆ったままになるため
+  $effect(() => {
+    if (compact) return () => void setPinned(false);
+  });
+
+  async function enterCompact() {
+    try {
+      await api.enterCompact();
+      await setPinned(true);
+    } catch (e) {
+      toast(String(e), 'error');
+    }
+  }
+
+  function leaveCompact() {
+    api.leaveCompact().catch((e) => toast(String(e), 'error'));
   }
 
   // ホットキーで呼び出したあと、手をマウスへ移さずにしまえるようにする。
@@ -1251,7 +1269,8 @@
     <CompactView
       tasks={filtered}
       {pinned}
-      ontogglepin={togglePinned}
+      ontogglepin={() => setPinned(!pinned)}
+      onexpand={leaveCompact}
       onopen={handleOpen}
       oncontext={compactMenu}
     />
@@ -1264,7 +1283,6 @@
       alltags={allTags}
       alldates={allDates}
       allnames={allNames}
-      {pinned}
       total={tasks.length}
       shown={filtered.length}
       showFilterBar={loaded && configured}
@@ -1277,7 +1295,7 @@
       deepShown={deepOpen}
       ondeep={searchDeep}
       onsettings={() => openSettings()}
-      ontogglepin={togglePinned}
+      oncompact={enterCompact}
     />
 
   {#if !loaded}
