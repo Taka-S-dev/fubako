@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { isAction, type MenuItem } from '$lib/menu';
 
   let {
@@ -38,6 +39,15 @@
     placed = true;
     highlight = -1;
     node.focus();
+  });
+
+  // キーボードで開いたときは、閉じたら開いたボタンへ戻す。マウスのときに戻すと、
+  // 触っていないボタンに青い枠だけが残って見える。
+  // メニューへ焦点を移した後では分からなくなるので、作られた時点で覚える
+  const opener = document.activeElement;
+  const byKeyboard = opener instanceof HTMLElement && opener.matches(':focus-visible');
+  onDestroy(() => {
+    if (byKeyboard && opener.isConnected) opener.focus({ preventScroll: true });
   });
 
   function run(item: MenuItem) {
@@ -108,10 +118,12 @@
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
     box-shadow: var(--shadow-lift);
-    visibility: hidden;
+    /* 位置が決まるまで見せない。visibility で隠すと焦点を受け取れず、Esc が背後の
+       画面に届いて、メニューではなくウィンドウがしまわれる */
+    opacity: 0;
   }
   .menu.placed {
-    visibility: visible;
+    opacity: 1;
   }
   .menu:focus {
     outline: none;
