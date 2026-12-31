@@ -301,8 +301,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File fubako-tasks.ps1 -MarkReview
   「無題」や日付だけの名前など）・`no_clues`（補足もタグもやることも参照も無い）です。`-MarkReviewed` を
   付けた作業は、中のファイルが変わるまで出ません
 - `-SetSummary` は `summary` と `summary_at` だけを書きます。Fubako の詳細は要約の最初の4行（既定の幅でおよそ90字）だけを出すので、1行目に何の作業かと今の状況を45字くらいまでの1文で、2行目に次にやることや期限を書き、詳しいことはその後ろに置いてください。関連するメールの件名などを要約に書いておけば、
-- `-AddRelated` は関連するメール（`mail`）・予定（`event`）・チャット（`chat`）・その他（`other`。口頭・電話など）を `related` に足します。件名・相手・日付（年まで）を渡し、同じものは重ねません。`-RemoveRelated` で外します
   Fubako の検索で引けます
+- `-AddRelated` は関連するメール（`mail`）・予定（`event`）・チャット（`chat`）・その他（`other`。口頭・電話など）を `related` に足します。件名・相手・日付（年まで）を渡し、同じものは重ねません。`-RemoveRelated` で外します
 - `-Rename` は Fubako の画面と同じく、先頭の日付を残し、使えない文字を `_` にし、同じ名前の作業があれば
   変えません。変える前の名前は `previous_names` に残ります。フォルダや中のファイルが開かれていて変えられない
   ときは `IN_USE` で終わります（Fubako でカードを右クリックし「使っているアプリを調べる」で確かめられます）
