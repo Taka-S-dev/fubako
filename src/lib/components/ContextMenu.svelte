@@ -52,7 +52,7 @@
 
   function run(item: MenuItem) {
     if (!isAction(item)) return;
-    onclose();
+    if (!item.checked) onclose();
     item.action();
   }
 
@@ -66,7 +66,7 @@
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       highlight = (highlight - 1 + actions.length) % actions.length;
-    } else if (e.key === 'Enter' && highlight >= 0) {
+    } else if ((e.key === 'Enter' || e.key === ' ') && highlight >= 0) {
       e.preventDefault();
       run(actions[highlight]);
     }
@@ -91,14 +91,21 @@
     {#if isAction(item)}
       {@const index = actions.indexOf(item)}
       <button
-        role="menuitem"
+        role={item.checked ? 'menuitemcheckbox' : 'menuitem'}
+        aria-checked={item.checked?.()}
         class:danger={item.danger}
         class:active={index === highlight}
         title={item.title}
         onmouseenter={() => (highlight = index)}
         onclick={() => run(item)}
       >
-        {item.label}
+        {#if item.checked}
+          <span class="check" class:on={item.checked()} aria-hidden="true">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12.5l4.5 4.5L19 7.5" />
+            </svg>
+          </span>
+        {/if}{item.label}
       </button>
     {:else}
       <hr />
@@ -141,6 +148,22 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .check {
+    display: inline-grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    margin-right: 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: 3px;
+    vertical-align: -2px;
+    color: transparent;
+  }
+  .check.on {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--surface);
   }
   button.active {
     background: var(--manila-soft);

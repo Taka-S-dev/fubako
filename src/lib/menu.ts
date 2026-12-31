@@ -8,6 +8,11 @@ export interface MenuAction {
   danger?: boolean;
   /** マウスを乗せたときに出す文。長い名前を詰めて描くときに、全体をここで読ませる */
   title?: string;
+  /**
+   * 入り切りを選ぶ項目。値を返す関数を渡すとチェック欄を出し、押してもメニューを閉じない。
+   * いくつか続けて選べるようにするため
+   */
+  checked?: () => boolean;
 }
 
 export type MenuItem = MenuAction | typeof SEPARATOR;
@@ -16,6 +21,8 @@ export interface OpenMenu {
   x: number;
   y: number;
   items: MenuItem[];
+  /** 開いたボタン。その下に出し、もう一度押したら閉じる */
+  anchor?: HTMLElement;
 }
 
 export function isAction(item: MenuItem): item is MenuAction {

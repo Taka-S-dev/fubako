@@ -25,6 +25,7 @@
     Task,
   } from '$lib/types';
   import {
+    isSummaryOutdated,
     fmtDateTime,
     fmtDurationCompact,
     fmtMinutes,
@@ -287,12 +288,7 @@
     if (e.key === 'Escape') renaming = false;
   }
 
-  /** 要約を書いたあとに中のファイルが更新されていれば、要約は古いかもしれない */
-  const summaryOutdated = $derived(
-    !!task.summary_at &&
-      !!task.content_changed_at &&
-      new Date(task.content_changed_at).getTime() > new Date(task.summary_at).getTime()
-  );
+  const summaryOutdated = $derived(isSummaryOutdated(task));
 
   /** 要約の本文と、関連するメール・予定の行。関連の行は本文に紛れないよう別に並べる */
   const summaryBody = $derived(task.summary.trim());

@@ -1,10 +1,20 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import WindowControls from './WindowControls.svelte';
   import CompactIcon from './CompactIcon.svelte';
-  import type { Task } from '$lib/types';
-  import { daysSince, isOverdue } from '$lib/format';
-  import { byPriorityThenActivity, isPriority } from '$lib/priority';
-  import StarIcon from './StarIcon.svelte';
+  import type { Task, TaskLink } from '$lib/types';
+  import { SEPARATOR, type MenuItem } from '$lib/menu';
+  import {
+    formatNoteFilter,
+    NOTE_STATUSES,
+    noteFilterLabel,
+    noteGroups,
+    parseNoteFilter,
+    toggleNoteStatus,
+    type NoteFilter,
+  } from '$lib/noteFilter';
+  import CompactBadges from './CompactBadges.svelte';
+  import CompactDetails from './CompactDetails.svelte';
 
   let {
     tasks,
@@ -13,30 +23,216 @@
     onexpand,
     onopen,
     oncontext,
+    onstep,
+    onaddstep,
+    oncreate,
+    onshowall,
+    onopenlink,
+    onlinkcontext,
+    oncopytext,
+    onmenu,
   }: {
     tasks: Task[];
     pinned: boolean;
     ontogglepin: () => void;
     /** 元の大きさに戻す */
     onexpand: () => void;
-    /** 行を押したときの動作。付箋から作業へ入る唯一の経路 */
+    /** 行を押したときの動作。作業のフォルダを開く */
     onopen: (t: Task) => void;
     /** 行の右クリック。フォルダのほかに、参照もここから開ける */
     oncontext: (e: MouseEvent, t: Task) => void;
+    /** やることに印を付ける・外す。保存できなければ false */
+    onstep: (t: Task, index: number, text: string, done: boolean) => Promise<boolean>;
+    /** やることを足す。保存できなければ false */
+    onaddstep: (t: Task, text: string) => Promise<boolean>;
+    /** 新しい作業を作る */
+    oncreate: () => void;
+    /** 大きい窓に戻して、その作業の詳細を開く */
+    onshowall: (t: Task) => void;
+    onopenlink: (url: string) => void;
+    onlinkcontext: (e: MouseEvent, link: TaskLink) => void;
+    oncopytext: (text: string, what: string) => void;
+    /** メニューを出す。開き方は親がほかのメニューとそろえる */
+    onmenu: (e: MouseEvent, items: MenuItem[], anchor?: HTMLElement) => void;
   } = $props();
 
-  // 付箋に出すのは今動いている作業だけ。未着手はまだ始まっておらず、
-  // 完了は終わっている。脇に置いて思い出したいのは進行中のものに限られる
-  const rows = $derived(
-    tasks.filter((t) => t.status === 'doing').sort(byPriorityThenActivity)
+  /*
+   * 付箋に出すもの。何で絞っているかは左上にいつも出す。
+   * この端末の見た目の好みなので、設定ファイルではなく WebView の保存領域に置く
+   */
+  const FILTER_KEY = 'fubako.noteFilter';
+  function loadFilter(): NoteFilter {
+    try {
+      return parseNoteFilter(localStorage.getItem(FILTER_KEY));
+    } catch {
+      return parseNoteFilter(null);
+    }
+  }
+  let filter = $state.raw(loadFilter());
+  const filterLabel = $derived(noteFilterLabel(filter));
+  function setFilter(next: NoteFilter) {
+    filter = next;
+    openPath = null;
+    try {
+      localStorage.setItem(FILTER_KEY, formatNoteFilter(next));
+    } catch {
+      // 保存できなくても今の表示のまま使える
+    }
+  }
+  function filterMenu(e: MouseEvent & { currentTarget: HTMLElement }) {
+    onmenu(
+      e,
+      [
+        ...NOTE_STATUSES.map(({ status, label }) => ({
+          label,
+          checked: () => filter.statuses.includes(status),
+          action: () => setFilter(toggleNoteStatus(filter, status)),
+        })),
+        SEPARATOR,
+        {
+          label: '優先だけ',
+          checked: () => filter.priority,
+          action: () => setFilter({ ...filter, priority: !filter.priority }),
+        },
+      ],
+      e.currentTarget
+    );
+  }
+
+  const groups = $derived(noteGroups(tasks, filter));
+  const total = $derived(groups.reduce((sum, g) => sum + g.total, 0));
+  /** 状態を1つに絞っているときは、左上に出ているので見出しを重ねない */
+  const single = $derived(filter.statuses.length === 1 ? filter.statuses[0] : null);
+
+  /** 中身（要約・やること・参照・関連）を開いている作業 */
+  let openPath = $state<string | null>(null);
+  /** 中身をキーボードで開いたか。戻ったときの居場所の示し方を変える */
+  let byKeyboard = false;
+  function openDetails(e: MouseEvent, t: Task) {
+    // キーボードで押したときの click は、押した回数が 0 になる
+    byKeyboard = e.detail === 0;
+    openPath = t.path;
+  }
+  // 完了や保管で一覧から消えたら、中身も閉じる
+  const openTask = $derived(
+    groups.flatMap((g) => g.tasks).find((t) => t.path === openPath) ?? null
   );
+
+  /** 吹き出しは次の行に重なるので短くする。作業名は、行で切れているときだけ添える */
+  function describe(e: PointerEvent & { currentTarget: HTMLElement }, t: Task) {
+    const name = e.currentTarget.querySelector('.name');
+    const cut = !!name && name.scrollWidth > name.clientWidth;
+    e.currentTarget.title = cut ? `${t.name}\nフォルダを開く` : 'フォルダを開く';
+  }
+
+  let list: HTMLDivElement | undefined = $state();
+
+  /** 中身を閉じて一覧に戻る。閉じるものが無ければ false */
+  export function closeDetails(): boolean {
+    if (!openTask) return false;
+    const path = openTask.path;
+    openPath = null;
+    // 開いた行に戻し、キーボードなら続きから動けるようにする。マウスで開いたときに
+    // ボタンへ戻すと、押してもいない青い枠が残って見えるので、行のほうに当てる
+    const target = byKeyboard ? `[data-more="${CSS.escape(path)}"]` : `[data-row="${CSS.escape(path)}"]`;
+    tick().then(() => list?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true }));
+    return true;
+  }
 </script>
+
+{#snippet rows(items: Task[])}
+  <ul>
+    {#each items as task (task.path)}
+      <li
+        class="item"
+        class:done={task.status === 'done'}
+        class:held={task.on_hold_since}
+        tabindex="-1"
+        data-row={task.path}
+      >
+        <!-- 押したらフォルダを開く。中身の確認は右端のボタンから -->
+        <button
+          class="row"
+          onclick={() => onopen(task)}
+          oncontextmenu={(e) => oncontext(e, task)}
+          title="フォルダを開く"
+          onpointerenter={(e) => describe(e, task)}
+        >
+          <span class="name">{task.name}</span>
+          <CompactBadges {task} />
+          {#if task.checklist.length}
+            <span class="steps">{task.checklist.filter((i) => i.done).length}/{task.checklist.length}</span>
+          {/if}
+        </button>
+        <button
+          class="more"
+          data-more={task.path}
+          aria-label="{task.name}の中身を見る"
+          title="要約・やること・参照を見る"
+          onclick={(e) => openDetails(e, task)}
+          oncontextmenu={(e) => oncontext(e, task)}
+        >
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M9 6l6 6-6 6" />
+          </svg>
+        </button>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
 
 <div class="compact">
   <!-- OS のタイトルバーの代わりも兼ねる。空いているところをつかめばウィンドウが動く -->
   <header data-tauri-drag-region>
-    <!-- 押しても何も起きない文字なので、ここをつかんでも動かせるようにする -->
-    <span class="count" data-tauri-drag-region>進行中 {rows.length}</span>
+    <!-- 押した瞬間に「外側を触った」として閉じると、続く click でまた開いてしまう -->
+    <button
+      class="filter"
+      onclick={filterMenu}
+      onpointerdown={(e) => e.stopPropagation()}
+      aria-haspopup="menu"
+      title="付箋に出すものを選ぶ"
+    >
+      {#if single}<span class="dot {single}"></span>{/if}
+      <span class="label">{filterLabel}</span>
+      {total}
+      <svg
+        width="11"
+        height="11"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M6 9l6 6 6-6" />
+      </svg>
+    </button>
+    <button class="add" onclick={oncreate} aria-label="新しい作業" title="新しい作業 (Ctrl+N)">
+      <svg
+        width="15"
+        height="15"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        aria-hidden="true"
+      >
+        <path d="M12 5v14M5 12h14" />
+      </svg>
+    </button>
     <button
       class="pin"
       class:on={pinned}
@@ -69,42 +265,41 @@
     </div>
   </header>
 
-  {#if rows.length === 0}
-    <p class="empty">進行中の作業はありません</p>
+  {#if groups.length === 0}
+    <p class="empty">{!filter.statuses.length
+        ? '左上を押して、出すものを選んでください'
+        : filterLabel === 'すべて'
+          ? '作業はありません'
+          : `${filterLabel}の作業はありません`}</p>
   {:else}
-    <ul>
-      {#each rows as task (task.path)}
-        <li>
-          <!-- 詳細パネルを出す幅が無いので、選択ではなくフォルダを開く -->
-          <button
-            class="row"
-            class:held={task.on_hold_since}
-            onclick={() => onopen(task)}
-            oncontextmenu={(e) => oncontext(e, task)}
-            title="{task.folder_name}&#10;クリックでエクスプローラーを開く{task.links.length
-              ? '\n右クリックで参照を開く'
-              : ''}"
-          >
-            <span class="name">{task.name}</span>
-            {#if isPriority(task)}
-              <span class="star" role="img" aria-label="優先" title="優先"><StarIcon size={11} /></span>
+    <div class="stage">
+      <div class="list" bind:this={list} inert={!!openTask}>
+        {#each groups as group (group.status)}
+          <section>
+            {#if !single}
+              <h2><span class="dot {group.status}"></span>{group.label} {group.total}</h2>
             {/if}
-            {#if task.on_hold_since}
-              <span class="badge hold">保留</span>
-            {:else if task.stale}
-              <span class="badge stale" title="この日数、フォルダに動きがありません">
-                放置{daysSince(task.last_activity)}日
-              </span>
+            {@render rows(group.tasks)}
+            {#if group.total > group.tasks.length}
+              <p class="rest">ほか {group.total - group.tasks.length} 件は、元の大きさに戻してリストで見られます</p>
             {/if}
-            {#if task.due}
-              <span class="badge due" class:overdue={isOverdue(task.due)}>
-                {task.due.slice(5).replace('-', '/')}
-              </span>
-            {/if}
-          </button>
-        </li>
-      {/each}
-    </ul>
+          </section>
+        {/each}
+      </div>
+      {#if openTask}
+        <CompactDetails
+          task={openTask}
+          onback={closeDetails}
+          {onopen}
+          {onstep}
+          {onaddstep}
+          {onshowall}
+          {onopenlink}
+          {onlinkcontext}
+          {oncopytext}
+        />
+      {/if}
+    </div>
   {/if}
 
 </div>
@@ -130,10 +325,35 @@
     align-self: stretch;
     margin: -6px -8px 0 0;
   }
-  .count {
-    flex: 1;
+  /* 残りの幅は空けておく。そこをつかんで付箋を動かす */
+  .filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin-right: auto;
+    padding: 3px 5px;
+    margin-left: -5px;
+    border: none;
+    border-radius: 5px;
+    background: none;
+    font: inherit;
     font-size: 11px;
     color: var(--ink-2);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .filter:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+  .filter svg {
+    flex: none;
+  }
+  .label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .expand {
     display: inline-flex;
@@ -144,6 +364,17 @@
     color: var(--ink);
   }
   .expand:hover {
+    background: var(--surface-2);
+  }
+  .add {
+    display: inline-flex;
+    padding: 4px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--ink);
+  }
+  .add:hover {
     background: var(--surface-2);
   }
   .pin {
@@ -160,49 +391,125 @@
     background: var(--manila-soft);
   }
 
-  ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
+  /* 中身はこの枠の右の外から滑り込み、一覧をちょうど覆う */
+  .stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .list {
     overflow-y: auto;
     min-height: 0;
     flex: 1;
   }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  section + section {
+    margin-top: 10px;
+  }
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 5px;
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--ink-2);
+  }
+  /* 状態の色。ボードとリストの見出しと同じ四角で、行ごとには繰り返さない */
+  .dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 2px;
+    background: var(--slate);
+  }
+  .dot.doing {
+    background: var(--manila);
+  }
+  .dot.done {
+    background: var(--green);
+  }
+  .rest {
+    margin: 6px 0 0;
+    font-size: 10.5px;
+    color: var(--ink-3);
+  }
   li + li {
     margin-top: 3px;
   }
+  .item {
+    display: flex;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    overflow: hidden;
+    outline: none;
+  }
   .row {
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 5px;
-    padding: 6px 8px;
-    border: 1px solid var(--line);
-    border-left: 3px solid var(--manila);
-    border-radius: 6px;
-    background: var(--surface);
+    padding: 6px 4px 6px 10px;
+    border: none;
+    background: none;
     font: inherit;
     font-size: 12px;
     color: inherit;
     text-align: left;
     cursor: pointer;
   }
-  .row:hover {
+  /* 載せた行は端まで塗る。右端は別の動きなので、そこに載せたときだけもう一段濃くする */
+  .item:hover {
     background: var(--surface-2);
   }
-  /* 保留は手を止めている印。ボードと同じく沈めて、色の意味を揃える */
-  .row.held {
-    border-left-color: var(--slate);
-    background: var(--surface-sunk);
+  .more:hover {
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
+  }
+  /* 角を切り落とす枠の中にあるので、フォーカスの線は内側に描く */
+  .row:focus-visible,
+  .more:focus-visible {
+    outline-offset: -2px;
+    border-radius: 6px;
+  }
+  /* 押す場所の幅は、件数の有無によらずどの行でも同じにする */
+  .more {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+  .more:hover {
+    color: var(--ink);
+  }
+  .steps {
+    flex: none;
+    color: var(--ink-2);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .done .row {
     color: var(--ink-2);
   }
-  .star {
-    flex: none;
-    line-height: 0;
-    color: var(--manila-strong);
+  /* 保留は手を止めている印。ボードと同じく沈めて、色の意味を揃える */
+  .item.held:not(:hover) {
+    background: var(--surface-sunk);
   }
-  .row.held .star {
-    color: var(--slate);
+  .held .row {
+    color: var(--ink-2);
   }
   .name {
     flex: 1;
@@ -211,31 +518,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .badge {
-    flex: none;
-    font-size: 10px;
-    padding: 1px 5px;
-    border-radius: 99px;
-    white-space: nowrap;
-  }
-  .badge.hold {
-    background: var(--slate-soft);
-    color: var(--slate);
-  }
-  /* 赤は期限切れに取っておく。放置は止まっているだけなので一段弱い色にする */
-  .badge.stale {
-    background: var(--orange-soft);
-    color: var(--orange);
-  }
-  .badge.due {
-    background: var(--slate-soft);
-    color: var(--ink-2);
-  }
-  .badge.due.overdue {
-    background: var(--red);
-    color: var(--on-solid);
-  }
-
   .empty {
     flex: 1;
     margin: 0;

@@ -10,8 +10,9 @@
   import { SEPARATOR, wantsNativeMenu, type MenuItem, type OpenMenu } from '$lib/menu';
   import { linkLabel } from '$lib/links';
   import { isPriority, PRIORITY_HIGH } from '$lib/priority';
+  import { withStepDone } from '$lib/checklist';
   import { parseLastView } from '$lib/lastView';
-  import type { AppConfig, CalendarViewState, DeepArchiveListing, FolderEntry, FolderListing, ListViewState, MetaPatch, SavedFilter, SettingsTab, Status, Task, TaskLink, Theme, ViewName } from '$lib/types';
+  import type { AppConfig, CalendarViewState, ChecklistItem, DeepArchiveListing, FolderEntry, FolderListing, ListViewState, MetaPatch, SavedFilter, SettingsTab, Status, Task, TaskLink, Theme, ViewName } from '$lib/types';
   import BoardView from '$lib/components/BoardView.svelte';
   import BulkBar from '$lib/components/BulkBar.svelte';
   import DeepDetail from '$lib/components/DeepDetail.svelte';
@@ -286,6 +287,7 @@
   });
 
   let detail: ReturnType<typeof DetailPanel> | undefined = $state();
+  let compactView: ReturnType<typeof CompactView> | undefined = $state();
 
   /**
    * 詳細パネルの書きかけを保存し終えてから、フォルダを動かす。
@@ -410,9 +412,18 @@
     e.preventDefault();
   }
 
-  function openMenu(e: MouseEvent, items: MenuItem[]) {
+  function openMenu(e: MouseEvent, items: MenuItem[], anchor?: HTMLElement) {
     e.preventDefault();
     e.stopPropagation();
+    if (anchor) {
+      if (menu?.anchor === anchor) {
+        menu = null;
+        return;
+      }
+      const box = anchor.getBoundingClientRect();
+      menu = { x: box.left, y: box.bottom + 2, items, anchor };
+      return;
+    }
     menu = { x: e.clientX, y: e.clientY, items };
   }
 
@@ -922,7 +933,7 @@
   }
 
   /**
-   * 付箋の行の右クリック。詳細の欄を出す幅が無いので、参照はここから開く。
+   * 付箋の行の右クリック。中身を開かなくても、参照へ直接行けるようにする。
    * 開き方は詳細の欄と同じで、プログラムを指していれば実行の前に確かめる
    */
   function compactMenu(e: MouseEvent, task: Task) {
@@ -930,8 +941,15 @@
       { label: 'エクスプローラーで開く', action: () => handleOpen(task) },
       { label: 'パスをコピー', action: () => handleCopyPath(task) },
       SEPARATOR,
-      priorityItem(task),
+      task.archived ? { label: '作業に戻す', action: () => handleReopen(task) } : priorityItem(task),
     ];
+    // 付箋で未着手を見て「やろう」となったら、窓を戻さずに始められるようにする
+    if (task.status === 'backlog') {
+      items.push({ label: '進行中にする', action: () => handleSaveMeta(task, { status: 'doing' }) });
+    }
+    if (!task.archived) {
+      items.push({ label: '完了してアーカイブ', action: () => handleComplete(task) });
+    }
     if (task.links.length) {
       items.push(SEPARATOR);
       for (const link of task.links) {
@@ -1004,6 +1022,42 @@
   function leaveCompact() {
     api.leaveCompact().catch((e) => toast(String(e), 'error'));
   }
+
+  /** 付箋から大きい窓に戻し、その作業の詳細を開く */
+  function showAllDetails(task: Task) {
+    selectCard(task);
+    leaveCompact();
+  }
+
+  /**
+   * 付箋でのやることの保存。続けて操作しても、前の保存を読み直してから次を送る。
+   * change は最新の一覧を受け取って次の一覧を返す。変えられなければ null
+   */
+  let stepSaving: Promise<unknown> = Promise.resolve();
+  function changeSteps(
+    task: Task,
+    change: (now: ChecklistItem[]) => ChecklistItem[] | null
+  ): Promise<boolean> {
+    const run = async () => {
+      const now = tasks.find((t) => t.path === task.path);
+      const checklist = now && change(now.checklist);
+      if (!checklist) {
+        toast('やることがほかで書き換えられました。もう一度試してください', 'error');
+        return false;
+      }
+      const rev = await handleSaveMeta(now, { checklist, baseRev: now.meta_rev });
+      // 次の保存が古い指紋を送らないよう、読み直しが済むまで待つ
+      await latestRefresh;
+      return rev !== null;
+    };
+    const result = stepSaving.then(run);
+    stepSaving = result.catch(() => {});
+    return result;
+  }
+  const markStep = (task: Task, index: number, text: string, done: boolean) =>
+    changeSteps(task, (now) => withStepDone(now, index, text, done));
+  const addStep = (task: Task, text: string) =>
+    changeSteps(task, (now) => [...now, { text, done: false, estimate_min: null }]);
 
   // ホットキーで呼び出したあと、手をマウスへ移さずにしまえるようにする。
   // 閉じるボタンと同じくトレイへ格納するだけで、終了はしない
@@ -1097,6 +1151,8 @@
       if (showCreate) showCreate = false;
       // 設定の画面は、保存していない変更を確かめてから自分で閉じる
       else if (showSettings) return;
+      // 付箋で中身を開いていれば、まず一覧に戻る
+      else if (compactView?.closeDetails()) return;
       // 一括選択は Esc で捨てる。誤って掴んだまま操作するのを防ぐ
       else if (markedPaths.length) clearMarks();
       // 絞り込み中はまず解除する（フィルタバーの案内と一致させる）
@@ -1267,12 +1323,21 @@
   <!-- 脇に置ける幅まで縮めたときは、置き場所に合った表示へ入れ替える -->
   {#if compact}
     <CompactView
+      bind:this={compactView}
       tasks={filtered}
       {pinned}
       ontogglepin={() => setPinned(!pinned)}
       onexpand={leaveCompact}
       onopen={handleOpen}
       oncontext={compactMenu}
+      onstep={markStep}
+      onaddstep={addStep}
+      oncreate={() => (showCreate = true)}
+      onshowall={showAllDetails}
+      onopenlink={handleOpenLink}
+      onlinkcontext={linkMenu}
+      oncopytext={copyText}
+      onmenu={openMenu}
     />
   {:else}
     <TopBar

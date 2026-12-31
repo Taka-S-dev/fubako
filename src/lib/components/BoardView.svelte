@@ -4,7 +4,7 @@
   import type { DeepView } from '$lib/deep';
   import type { Status, Task } from '$lib/types';
   import type { SearchTerms } from '$lib/search';
-  import { byPriorityThenActivity } from '$lib/priority';
+  import { byCompletedDesc, byPriorityThenActivity } from '$lib/priority';
 
   let {
     tasks,
@@ -64,11 +64,7 @@
     backlog: tasks.filter((t) => t.status === 'backlog').sort(byPriorityThenActivity),
     doing: tasks.filter((t) => t.status === 'doing').sort(byPriorityThenActivity),
     // 完了列は作業実績ではなく、完了した順に見たい
-    done: tasks
-      .filter((t) => t.status === 'done')
-      .sort((a, b) =>
-        (b.completed_at ?? b.folder_name).localeCompare(a.completed_at ?? a.folder_name)
-      ),
+    done: tasks.filter((t) => t.status === 'done').sort(byCompletedDesc),
   }));
 </script>
 

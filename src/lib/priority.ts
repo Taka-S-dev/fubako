@@ -25,3 +25,8 @@ export function byPriority(a: Task, b: Task): number {
 export function byPriorityThenActivity(a: Task, b: Task): number {
   return byPriority(a, b) || (b.last_activity ?? '').localeCompare(a.last_activity ?? '');
 }
+
+/** 完了したものを、新しく終わった順に並べる */
+export function byCompletedDesc(a: Task, b: Task): number {
+  return (b.completed_at ?? b.folder_name).localeCompare(a.completed_at ?? a.folder_name);
+}

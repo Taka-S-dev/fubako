@@ -47,6 +47,18 @@ export function fmtPrefix(prefix: string | null): string | null {
   return `${prefix.slice(0, 4)}.${prefix.slice(4, 6)}.${prefix.slice(6, 8)}`;
 }
 
+/** 要約を書いたあとに中のファイルが更新されていれば、要約は古いかもしれない */
+export function isSummaryOutdated(t: {
+  summary_at: string | null;
+  content_changed_at: string | null;
+}): boolean {
+  return (
+    !!t.summary_at &&
+    !!t.content_changed_at &&
+    new Date(t.content_changed_at).getTime() > new Date(t.summary_at).getTime()
+  );
+}
+
 export function isOverdue(due: string | null): boolean {
   if (!due) return false;
   const d = new Date(due + 'T23:59:59');
