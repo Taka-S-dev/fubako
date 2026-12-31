@@ -111,11 +111,15 @@
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding-top: 18vh;
+    /* 低い窓では上の余白を詰め、ボタンまで収める */
+    padding-top: clamp(10px, calc(50vh - 150px), 18vh);
     z-index: 40;
   }
   .modal {
-    width: 440px;
+    /* 付箋の幅でもはみ出さない */
+    width: min(560px, calc(100vw - 20px));
+    max-height: calc(100vh - 20px);
+    overflow-y: auto;
     background: var(--surface);
     border-radius: 12px;
     box-shadow: var(--shadow-lift);
@@ -167,5 +171,25 @@
     justify-content: flex-end;
     gap: 8px;
     margin-top: 16px;
+  }
+
+  /* 付箋の幅では接頭辞を上に積み、作業名に幅を全部渡す。並べると名前がすぐ見切れる */
+  @media (max-width: 519px) {
+    .modal {
+      padding: 16px;
+    }
+    .name-row {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .prefix {
+      max-width: 100%;
+      font-size: 12px;
+      padding: 5px 8px;
+    }
+    .big {
+      flex: none;
+      width: 100%;
+    }
   }
 </style>
