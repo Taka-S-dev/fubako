@@ -1,6 +1,6 @@
 [package]
 name = "fubako"
-version = "0.1.0"
+version = "0.1.1"
 description = "Folder-based task manager for Windows"
 authors = ["Taka-S-dev"]
 license = "MIT"

@@ -1,6 +1,6 @@
 {
   "name": "fubako",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Folder-based task manager for Windows. Dated work folders become kanban tasks with sidecar metadata, physical archiving, and progress tracking.",
   "type": "module",
   "scripts": {
