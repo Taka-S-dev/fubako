@@ -116,6 +116,10 @@ pub struct TaskMeta {
     /// completed_at と同じ「状態は時刻で持つ」形に揃う
     #[serde(default)]
     pub on_hold_since: Option<String>,
+    /// 優先度。画面で ★ を付けると "high"、外すと None。
+    /// 段階を後から足せるよう真偽値にせず、知らない値も消さずに持ち回る
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
     #[serde(default)]
     pub links: Vec<TaskLink>,
     /// 作業の要約。中身を読んだほかの道具（エージェントなど）が書く。
@@ -180,6 +184,7 @@ impl Default for TaskMeta {
             created_at: None,
             completed_at: None,
             on_hold_since: None,
+            priority: None,
             links: Vec::new(),
             summary: String::new(),
             summary_at: None,
@@ -216,6 +221,7 @@ pub struct Task {
     pub created_at: Option<String>,
     pub completed_at: Option<String>,
     pub on_hold_since: Option<String>,
+    pub priority: Option<String>,
     pub links: Vec<TaskLink>,
     /// ほかの道具が書いた要約。無ければ空
     pub summary: String,

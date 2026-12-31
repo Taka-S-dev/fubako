@@ -50,6 +50,7 @@ export const api = {
         manual_progress: patch.manualProgress,
         progress_mode: patch.progressMode,
         on_hold: patch.onHold,
+        priority: patch.priority,
         links: patch.links,
         summary: patch.summary,
         related: patch.related,

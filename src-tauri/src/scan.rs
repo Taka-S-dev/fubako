@@ -301,6 +301,7 @@ pub fn scan_task(dir: &Path, archived: bool, stale_days: u32) -> Option<Task> {
         created_at,
         completed_at: meta.completed_at,
         on_hold_since: meta.on_hold_since,
+        priority: meta.priority,
         links: meta.links,
         summary: meta.summary,
         summary_at: meta.summary_at,

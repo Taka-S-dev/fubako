@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Task } from '$lib/types';
   import { parseTerms, tagsToShow, type SearchTerms } from '$lib/search';
+  import { isPriority } from '$lib/priority';
+  import StarButton from './StarButton.svelte';
   import { daysSince, fmtMinutes, fmtPrefix, isOverdue, relativeDays } from '$lib/format';
 
   let {
@@ -13,6 +15,7 @@
     onopen,
     onpointerdown,
     oncontext,
+    onstar,
   }: {
     task: Task;
     selected?: boolean;
@@ -26,6 +29,8 @@
     onopen: (t: Task) => void;
     onpointerdown: (e: PointerEvent, t: Task) => void;
     oncontext: (e: MouseEvent, t: Task) => void;
+    /** ★ を押した。付いていれば外し、無ければ付ける */
+    onstar: (t: Task) => void;
   } = $props();
 
   const tagView = $derived(tagsToShow(task.tags, terms));
@@ -35,76 +40,105 @@
   );
 </script>
 
-<button
-  class="card status-{task.status}"
-  data-task={task.path}
-  class:on-hold={task.on_hold_since}
-  class:selected
-  class:marked
-  onpointerdown={(e) => onpointerdown(e, task)}
-  onclick={(e) => onselect(task, e)}
-  ondblclick={() => onopen(task)}
-  oncontextmenu={(e) => oncontext(e, task)}
-  title="{task.folder_name}&#10;ダブルクリックでエクスプローラーを開く"
->
-  <div class="top">
-    {#if dateLabel}<span class="date mono">{dateLabel}</span>{/if}
-    <span class="spacer"></span>
-    {#if task.on_hold_since}
-      <!-- 日数は「長く止まっている」に気づくためのもの。当日は数字を出さない -->
-      {@const held = daysSince(task.on_hold_since) ?? 0}
-      <span class="badge hold" title="保留中。放置の判定はされません">
-        保留{held > 0 ? ` ${held}日` : ''}
-      </span>
-    {/if}
-    {#if task.stale}
-      <span class="badge stale">放置 {daysSince(task.last_activity)}日</span>
-    {/if}
-    {#if task.due && !task.archived}
-      <span class="badge due" class:overdue={isOverdue(task.due)}>
-        期限 {task.due.slice(5).replace('-', '/')}
-      </span>
-    {/if}
-  </div>
-  <div class="name">{task.name}</div>
-  {#if task.progress !== null && !task.archived}
-    <div class="progress-row">
-      <div
-        class="bar"
-        role="progressbar"
-        aria-valuenow={task.progress}
-        aria-valuemin={0}
-        aria-valuemax={100}
-      >
-        <div class="fill" style="width: {task.progress}%"></div>
-      </div>
-      <span class="p-label mono">{task.progress}%</span>
-      {#if task.remaining_min !== null && task.remaining_min > 0}
-        <span class="p-label remain">残り{fmtMinutes(task.remaining_min)}</span>
+<!-- ★ はボタンの中に置けないので、カードと並べて上に重ねる -->
+<div class="wrap">
+  <button
+    class="card status-{task.status}"
+    data-task={task.path}
+    class:on-hold={task.on_hold_since}
+    class:selected
+    class:marked
+    onpointerdown={(e) => onpointerdown(e, task)}
+    onclick={(e) => onselect(task, e)}
+    ondblclick={() => onopen(task)}
+    oncontextmenu={(e) => oncontext(e, task)}
+    title="{task.folder_name}&#10;ダブルクリックでエクスプローラーを開く"
+  >
+    <div class="top">
+      {#if dateLabel}<span class="date mono">{dateLabel}</span>{/if}
+      <span class="spacer"></span>
+      {#if task.on_hold_since}
+        <!-- 日数は「長く止まっている」に気づくためのもの。当日は数字を出さない -->
+        {@const held = daysSince(task.on_hold_since) ?? 0}
+        <span class="badge hold" title="保留中。放置の判定はされません">
+          保留{held > 0 ? ` ${held}日` : ''}
+        </span>
+      {/if}
+      {#if task.stale}
+        <span class="badge stale">放置 {daysSince(task.last_activity)}日</span>
+      {/if}
+      {#if task.due && !task.archived}
+        <span class="badge due" class:overdue={isOverdue(task.due)}>
+          期限 {task.due.slice(5).replace('-', '/')}
+        </span>
       {/if}
     </div>
-  {/if}
-  <div class="bottom">
-    <span>{task.file_count} 項目</span>
-    <span class="sep">·</span>
-    <span>
-      {task.archived ? `完了 ${relativeDays(task.completed_at)}` : `更新 ${relativeDays(task.last_activity)}`}
-    </span>
-    {#each tagView.shown as t (t.tag)}
-      <span class="tag" class:hit={t.hit}>{t.tag}</span>
-    {/each}
-    <!-- 並べきれないぶんは数だけ出す。黙って省くと、付いていないように見える -->
-    {#if tagView.rest.length}
-      <span class="tag more" title={tagView.rest.join(', ')}>+{tagView.rest.length}</span>
+    <div class="name" class:has-star={!task.archived}>{task.name}</div>
+    {#if task.progress !== null && !task.archived}
+      <div class="progress-row">
+        <div
+          class="bar"
+          role="progressbar"
+          aria-valuenow={task.progress}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <div class="fill" style="width: {task.progress}%"></div>
+        </div>
+        <span class="p-label mono">{task.progress}%</span>
+        {#if task.remaining_min !== null && task.remaining_min > 0}
+          <span class="p-label remain">残り{fmtMinutes(task.remaining_min)}</span>
+        {/if}
+      </div>
     {/if}
-  </div>
-  <!-- 検索で当たった場所がカードに出ていないときだけ、その場所を伝える -->
-  {#if hint}
-    <div class="hit" title="この作業が検索に一致した場所">{hint} に一致</div>
+    <div class="bottom">
+      <span>{task.file_count} 項目</span>
+      <span class="sep">·</span>
+      <span>
+        {task.archived ? `完了 ${relativeDays(task.completed_at)}` : `更新 ${relativeDays(task.last_activity)}`}
+      </span>
+      {#each tagView.shown as t (t.tag)}
+        <span class="tag" class:hit={t.hit}>{t.tag}</span>
+      {/each}
+      <!-- 並べきれないぶんは数だけ出す。黙って省くと、付いていないように見える -->
+      {#if tagView.rest.length}
+        <span class="tag more" title={tagView.rest.join(', ')}>+{tagView.rest.length}</span>
+      {/if}
+    </div>
+    <!-- 検索で当たった場所がカードに出ていないときだけ、その場所を伝える -->
+    {#if hint}
+      <div class="hit" title="この作業が検索に一致した場所">{hint} に一致</div>
+    {/if}
+  </button>
+  {#if !task.archived}
+    <div class="star-slot">
+      <StarButton
+        on={isPriority(task)}
+        held={!!task.on_hold_since}
+        tabbable={false}
+        onclick={() => onstar(task)}
+      />
+    </div>
   {/if}
-</button>
+</div>
 
 <style>
+  .wrap {
+    --star-idle: 0;
+    position: relative;
+    transition: transform 0.12s ease;
+  }
+  .wrap:hover {
+    --star-idle: 1;
+    transform: translateY(-1px);
+  }
+  /* 作業名の1行目の右端。付いていないときも幅を空けておき、☆ が出ても名前が動かないようにする。
+     上からの距離は、枠・余白・.top の高さから名前の1行目の中央に合わせている */
+  .star-slot {
+    position: absolute;
+    top: 29px;
+    right: 7px;
+  }
   /* マニラフォルダのタブを模した左肩の出っ張りがカードの署名要素 */
   .card {
     position: relative;
@@ -116,7 +150,7 @@
     border-radius: 2px var(--radius) var(--radius) var(--radius);
     padding: 9px 12px 10px;
     box-shadow: var(--shadow);
-    transition: box-shadow 0.12s ease, transform 0.12s ease, border-color 0.12s ease;
+    transition: box-shadow 0.12s ease, border-color 0.12s ease;
   }
   .card::before {
     content: '';
@@ -151,9 +185,8 @@
   .card.on-hold .p-label {
     color: var(--ink-3);
   }
-  .card:hover {
+  .wrap:hover .card {
     box-shadow: var(--shadow-lift);
-    transform: translateY(-1px);
   }
   .card.selected {
     border-color: var(--ink);
@@ -187,7 +220,8 @@
     align-items: center;
     gap: 6px;
     margin-bottom: 3px;
-    min-height: 16px;
+    /* 札の有無で高さが変わると、重ねた ★ が名前の行からずれる */
+    height: 18px;
   }
   .date {
     font-size: 11px;
@@ -232,6 +266,10 @@
     line-clamp: 2;
     -webkit-box-orient: vertical;
     word-break: break-all;
+  }
+
+  .name.has-star {
+    margin-right: 20px;
   }
 
   .progress-row {

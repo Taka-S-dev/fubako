@@ -45,6 +45,7 @@ function task(over: Partial<Task>): Task {
     created_at: null,
     completed_at: null,
     on_hold_since: null,
+    priority: null,
     links: [],
     summary: '',
     summary_at: null,

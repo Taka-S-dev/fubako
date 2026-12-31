@@ -3,6 +3,9 @@
   import { HIDEABLE_COLUMNS } from '$lib/lastView';
   import { SEPARATOR, type MenuItem } from '$lib/menu';
   import { daysSince, fmtDate, fmtPrefix, isOverdue, relativeDays } from '$lib/format';
+  import { byPriority, isPriority } from '$lib/priority';
+  import StarButton from './StarButton.svelte';
+  import StarIcon from './StarIcon.svelte';
   import { matchHint, tagsToShow, type SearchTerms } from '$lib/search';
   import type { DeepView } from '$lib/deep';
 
@@ -17,6 +20,7 @@
     onopen,
     oncontext,
     onmenu,
+    onstar,
     deep = null,
   }: {
     tasks: Task[];
@@ -32,6 +36,7 @@
     onselect: (t: Task, e: MouseEvent) => void;
     onopen: (t: Task) => void;
     oncontext: (e: MouseEvent, t: Task) => void;
+    onstar: (t: Task) => void;
     /** 見出しの右クリックで出す、表示する列を選ぶメニュー */
     onmenu: (e: MouseEvent, items: MenuItem[]) => void;
     /** ディープアーカイブの検索結果。頼まれたときだけ表の末尾に別の区切りで出す */
@@ -56,9 +61,16 @@
     }
   }
 
+  type Filter = ListViewState['statusFilter'];
+  function matchesFilter(t: Task, f: Filter): boolean {
+    if (f === 'all') return true;
+    // 完了した作業には ★ を見せないので、数にも入れない
+    if (f === 'priority') return isPriority(t) && !t.archived;
+    return t.status === f;
+  }
+
   const rows = $derived.by(() => {
-    const filtered =
-      state.statusFilter === 'all' ? tasks : tasks.filter((t) => t.status === state.statusFilter);
+    const filtered = tasks.filter((t) => matchesFilter(t, state.statusFilter));
     const dir = state.sortAsc ? 1 : -1;
     return [...filtered].sort((a, b) => {
       let cmp = 0;
@@ -82,15 +94,17 @@
           cmp = (a.last_activity ?? '').localeCompare(b.last_activity ?? '');
           break;
       }
-      return cmp * dir || a.folder_name.localeCompare(b.folder_name, 'ja');
+      // ★ はどの順でも先に出す。向きを逆にしても下へは行かない
+      return byPriority(a, b) || cmp * dir || a.folder_name.localeCompare(b.folder_name, 'ja');
     });
   });
 
-  const filterDefs: { value: 'all' | Status; label: string }[] = [
+  const filterDefs: { value: Filter; label: string }[] = [
     { value: 'all', label: 'すべて' },
     { value: 'backlog', label: '未着手' },
     { value: 'doing', label: '進行中' },
     { value: 'done', label: '完了' },
+    { value: 'priority', label: '優先' },
   ];
 
   /** 列の名前。表示する列を選ぶメニューに出す */
@@ -104,8 +118,8 @@
     tags: 'タグ',
   };
   const show = (c: ListColumn) => !state.hiddenColumns.includes(c);
-  /** 出している列の数。全体にまたがる行（空のとき、ディープアーカイブの見出し）の幅に使う */
-  const visibleCount = $derived(7 - state.hiddenColumns.length);
+  /** 出している列の数（左端の ★ も含む）。全体にまたがる行（空のとき、ディープアーカイブの見出し）の幅に使う */
+  const visibleCount = $derived(8 - state.hiddenColumns.length);
 
   /** 見出しの右クリック。要らない列を隠せば、作業名に幅を回せる */
   function columnMenu(e: MouseEvent) {
@@ -141,9 +155,10 @@
         class:active={state.statusFilter === f.value}
         onclick={() => (state.statusFilter = f.value)}
       >
+        {#if f.value === 'priority'}<span class="chip-star"><StarIcon size={11} /></span>{/if}
         {f.label}
         <span class="chip-count">
-          {f.value === 'all' ? tasks.length : tasks.filter((t) => t.status === f.value).length}
+          {tasks.filter((t) => matchesFilter(t, f.value)).length}
         </span>
       </button>
     {/each}
@@ -153,6 +168,8 @@
     <table>
       <thead>
         <tr oncontextmenu={columnMenu} title="右クリックで表示する列を選ぶ">
+          <!-- 見出しは出さない。★ はどの順でも上に来るので、並べる操作が要らない -->
+          <td class="star-cell"></td>
           {#each headers.filter((h) => show(h.key as ListColumn)) as h (h.key)}
             <th>
               <button class="th-btn" onclick={() => setSort(h.key)}>
@@ -175,6 +192,14 @@
             ondblclick={() => onopen(t)}
             oncontextmenu={(e) => oncontext(e, t)}
           >
+            <td class="star-cell">
+              {#if !t.archived}<StarButton
+                  on={isPriority(t)}
+                  held={!!t.on_hold_since}
+                  tabbable={false}
+                  onclick={() => onstar(t)}
+                />{/if}
+            </td>
             {#if show('status')}
             <td>
               <span class="st st-{t.status}">
@@ -263,6 +288,7 @@
                 title={t.path}
                 onclick={() => deep.onselect(t)}
               >
+                <td class="star-cell"></td>
                 {#if show('status')}<td class="dim">ディープ</td>{/if}
                 {#if show('date')}<td class="mono dim">{fmtPrefix(t.date_prefix) ?? '—'}</td>{/if}
                 <td class="name-cell">
@@ -299,6 +325,7 @@
   }
   .filters {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
     flex: none;
   }
@@ -312,11 +339,19 @@
     border-radius: 99px;
     padding: 4px 12px;
     font-size: 12px;
+    white-space: nowrap;
   }
   .chip.active {
     background: var(--ink);
     border-color: var(--ink);
     color: var(--on-solid);
+  }
+  .chip-star {
+    line-height: 0;
+    color: var(--manila-strong);
+  }
+  .chip.active .chip-star {
+    color: inherit;
   }
   .chip-count {
     font-size: 10.5px;
@@ -343,6 +378,13 @@
     text-align: left;
     padding: 0;
     z-index: 1;
+  }
+  thead .star-cell {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--line);
   }
   .th-btn {
     width: 100%;
@@ -372,7 +414,11 @@
     border-bottom: 1px solid var(--surface-2);
     cursor: pointer;
   }
+  tbody tr {
+    --star-idle: 0;
+  }
   tbody tr:hover {
+    --star-idle: 1;
     background: var(--surface-2);
   }
   /* 選択は色味の無い面と左端の線で示す。マニラの線は一括操作の印に取っておく。
@@ -451,6 +497,16 @@
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* ★ は行の左端に縦一列でそろえる。表の途中に置くと、ほとんど空の列が間に挟まって見える */
+  .star-cell {
+    width: 30px;
+    padding: 0 0 0 8px;
+    line-height: 0;
+  }
+  .star-cell + td,
+  .star-cell + th .th-btn {
+    padding-left: 4px;
   }
   /* タグはたくさん付くと列を押し広げる。上限を設け、あふれたぶんは省く（全部は詳細で見られる） */
   .tags-cell {

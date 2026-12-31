@@ -378,6 +378,7 @@ function Read-Task($dir, [string]$location, [int]$staleDays) {
         location        = $location
         status          = $status
         on_hold_since   = $onHold
+        priority        = Get-Prop $meta 'priority'
         due             = $due
         days_until_due  = $daysLeft
         tags            = $tagList
@@ -446,6 +447,7 @@ $statusLabel = @{ backlog = '未着手'; doing = '作業中'; done = '完了' }
 function Format-Line($t) {
     $parts = @("- $($t.name)", "[$($statusLabel[$t.status])]")
     if ($t.on_hold_since) { $parts += '[保留]' }
+    if ($t.priority -eq 'high') { $parts += '[優先]' }
     if ($t.due) {
         $rest = ''
         if ($null -ne $t.days_until_due) {
@@ -466,6 +468,7 @@ function Write-Detail($t) {
     Write-Output "# $($t.name)"
     Write-Output "- id: $(if ($t.id) { $t.id } else { 'まだありません（Fubako が一覧を読むときに振ります）' })"
     Write-Output "- 状態: $($statusLabel[$t.status])$(if ($t.on_hold_since) { "（保留: $($t.on_hold_since.Substring(0, 10)) から）" })"
+    if ($t.priority -eq 'high') { Write-Output '- 優先: ★' }
     Write-Output "- 場所: $($t.path)"
     if ($t.due) { Write-Output "- 期限: $($t.due)" }
     if ($t.tags.Count) { Write-Output "- タグ: $($t.tags -join ', ')" }

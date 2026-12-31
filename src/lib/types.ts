@@ -4,7 +4,8 @@ export type ListSortKey = 'status' | 'name' | 'date' | 'progress' | 'due' | 'act
 
 /** ビュー切り替えで失われないよう、各ビューの表示条件は親が保持する */
 export interface ListViewState {
-  statusFilter: 'all' | Status;
+  /** 'priority' は状態ではなく、★ の付いた終わっていない作業だけを出す */
+  statusFilter: 'all' | Status | 'priority';
   sortKey: ListSortKey;
   sortAsc: boolean;
   /** 隠している列。作業名は隠せない */
@@ -59,6 +60,8 @@ export interface Task {
   completed_at: string | null;
   /** 保留を始めた日時。null なら保留していない */
   on_hold_since: string | null;
+  /** 優先度。★ を付けると 'high'。ほかの道具が書いた知らない値も来うる */
+  priority: string | null;
   links: TaskLink[];
   /** ほかの道具（中身を読んだエージェントなど）が書いた要約。無ければ空 */
   summary: string;
@@ -80,7 +83,7 @@ export interface Task {
 
 /**
  * 作業の記録に保存する項目。書いた項目だけが書き換わり、書かなかった項目は
- * ファイルにある値のまま残る。期限と手動の進捗は null で「消す」になる
+ * ファイルにある値のまま残る。期限・手動の進捗・優先度は null で「消す」になる
  */
 export interface MetaPatch {
   status?: Status;
@@ -91,6 +94,8 @@ export interface MetaPatch {
   manualProgress?: number | null;
   progressMode?: ProgressMode;
   onHold?: boolean;
+  /** 優先度。null なら外す */
+  priority?: string | null;
   links?: TaskLink[];
   /** 要約。利用者が画面で直したときに送る。空なら消す */
   summary?: string;

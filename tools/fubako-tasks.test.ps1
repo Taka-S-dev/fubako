@@ -43,7 +43,7 @@ try {
 
     $yesterday = (Get-Date).AddDays(-1).ToString('yyyy-MM-dd')
     $soon = (Get-Date).AddDays(2).ToString('yyyy-MM-dd')
-    Write-Meta (Join-Path $work '20261101_障害調査') "{`"v`":1,`"id`":`"aaaaaaaa-0000-4000-8000-000000000001`",`"status`":`"doing`",`"due`":`"$yesterday`",`"memo`":`"ログを見る`",`"checklist`":[{`"text`":`"再現`",`"done`":true},{`"text`":`"報告`",`"done`":false}],`"mytool`":{`"x`":1}}"
+    Write-Meta (Join-Path $work '20261101_障害調査') "{`"v`":1,`"id`":`"aaaaaaaa-0000-4000-8000-000000000001`",`"status`":`"doing`",`"priority`":`"high`",`"due`":`"$yesterday`",`"memo`":`"ログを見る`",`"checklist`":[{`"text`":`"再現`",`"done`":true},{`"text`":`"報告`",`"done`":false}],`"mytool`":{`"x`":1}}"
     Write-Meta (Join-Path $work '20261102_見積もり') "{`"id`":`"bbbbbbbb-0000-4000-8000-000000000002`",`"status`":`"backlog`",`"due`":`"$soon`",`"on_hold_since`":`"2026-11-20T10:00:00.123456789+09:00`"}"
     Write-Meta (Join-Path $work '20261103_移動の途中') '{"id":"cccccccc-0000-4000-8000-000000000003","status":"done"}'
     Write-Meta (Join-Path $work '20261104_壊れた') '{ 途中'
@@ -62,7 +62,10 @@ try {
     Assert (-not $byName['壊れた'].readable) '読めない .todo.json は readable=false で一覧に出る'
     Assert ($byName['見積もり'].on_hold_since -and $byName['見積もり'].location -eq 'work') '保留の時刻をそのまま出す'
 
+    Assert ($byName['障害調査'].priority -eq 'high' -and $null -eq $byName['見積もり'].priority) '優先度をそのまま出し、無ければ null'
+
     $summary = (Invoke-Tasks @()).text
+    Assert ($summary -match '障害調査.*\[優先\]' -and $summary -notmatch '見積もり.*\[優先\]') 'まとめでは優先の作業に印を付ける'
     Assert ($summary -match '## 期限切れ（1）' -and $summary -match '障害調査') 'まとめでは期限切れを分けて出す'
     Assert ($summary -match '## 3 日以内（1）' -and $summary -match '## 保留（1）') 'まとめでは近いうちと保留を分けて出す'
 

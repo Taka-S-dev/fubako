@@ -4,6 +4,7 @@
   import type { DeepView } from '$lib/deep';
   import type { Status, Task } from '$lib/types';
   import type { SearchTerms } from '$lib/search';
+  import { byPriorityThenActivity } from '$lib/priority';
 
   let {
     tasks,
@@ -19,6 +20,7 @@
     onshowdone,
     onpointerdown,
     oncontext,
+    onstar,
     deep = null,
   }: {
     tasks: Task[];
@@ -40,6 +42,7 @@
     onshowdone: () => void;
     onpointerdown: (e: PointerEvent, t: Task) => void;
     oncontext: (e: MouseEvent, t: Task) => void;
+    onstar: (t: Task) => void;
     /** ディープアーカイブの検索結果。頼まれたときだけ完了列の末尾に出す */
     deep?: DeepView | null;
   } = $props();
@@ -57,13 +60,9 @@
    */
   const DONE_LIMIT = 20;
 
-  function byActivity(a: Task, b: Task) {
-    return (b.last_activity ?? '').localeCompare(a.last_activity ?? '');
-  }
-
   const columns = $derived.by(() => ({
-    backlog: tasks.filter((t) => t.status === 'backlog').sort(byActivity),
-    doing: tasks.filter((t) => t.status === 'doing').sort(byActivity),
+    backlog: tasks.filter((t) => t.status === 'backlog').sort(byPriorityThenActivity),
+    doing: tasks.filter((t) => t.status === 'doing').sort(byPriorityThenActivity),
     // 完了列は作業実績ではなく、完了した順に見たい
     done: tasks
       .filter((t) => t.status === 'done')
@@ -100,6 +99,7 @@
             {onopen}
             {onpointerdown}
             {oncontext}
+            {onstar}
           />
         {:else}
           <p class="col-empty">

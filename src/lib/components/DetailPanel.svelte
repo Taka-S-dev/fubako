@@ -34,6 +34,8 @@
   } from '$lib/format';
   import { linkKind, linkLabel } from '$lib/links';
   import { SEPARATOR, type MenuItem } from '$lib/menu';
+  import { isPriority, PRIORITY_HIGH } from '$lib/priority';
+  import StarButton from './StarButton.svelte';
   import { buildSearchQuery, DEFAULT_MAIL_SEARCH } from '$lib/searchquery';
 
   let {
@@ -96,6 +98,7 @@
   let manualProgress = $state<number | null>(null);
   let progressMode = $state<ProgressMode>('auto');
   let onHold = $state(false);
+  let starred = $state(false);
   let links = $state<TaskLink[]>([]);
   let newLinkUrl = $state('');
   let newItemText = $state('');
@@ -189,6 +192,7 @@
     manualProgress = t.manual_progress;
     progressMode = t.progress_mode;
     onHold = t.on_hold_since !== null;
+    starred = isPriority(t);
     takeFields(localFields(), synced, t);
   }
 
@@ -207,6 +211,7 @@
     manualProgress = t.manual_progress;
     progressMode = t.progress_mode;
     onHold = t.on_hold_since !== null;
+    starred = isPriority(t);
     links = t.links.map((l) => ({ ...l }));
     newLinkUrl = '';
     editingLink = -1;
@@ -662,6 +667,15 @@
     );
   }
 
+  /** ★ は優先度だけを送る。まとめて送ると、ほかの道具が書いた段階まで書き換えてしまう */
+  async function toggleStar() {
+    const s = session;
+    starred = !starred;
+    const ok = await send({ priority: starred ? PRIORITY_HIGH : null });
+    // 保存できなかったら、付いたように見せたままにしない
+    if (!ok && s && s === session) starred = isPriority(s.task);
+  }
+
   function draftPatch(): MetaPatch {
     const changed = changedFields(localFields(), synced);
     return 'due' in changed ? { ...changed, due: changed.due || null } : changed;
@@ -921,6 +935,9 @@
       </div>
     {:else}
       <h2>
+        {#if !task.archived}
+          <div class="star-slot"><StarButton on={starred} held={onHold} size={16} onclick={toggleStar} /></div>
+        {/if}
         <span class="title-text">{task.name}</span>
         <button class="rename-btn" onclick={startRename} title="名前を変更">
           <svg
@@ -1702,6 +1719,13 @@
   }
   .title-text {
     flex: 1;
+  }
+  /* ★ の左端を下のボタンの列にそろえ、高さは名前の1行目に収める */
+  .star-slot {
+    flex: none;
+    align-self: flex-start;
+    height: 22px;
+    margin: -1px -2px 0 -4px;
   }
   .rename-btn {
     flex: none;

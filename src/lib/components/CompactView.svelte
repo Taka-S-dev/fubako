@@ -2,6 +2,8 @@
   import WindowControls from './WindowControls.svelte';
   import type { Task } from '$lib/types';
   import { daysSince, isOverdue } from '$lib/format';
+  import { byPriorityThenActivity, isPriority } from '$lib/priority';
+  import StarIcon from './StarIcon.svelte';
 
   let {
     tasks,
@@ -22,9 +24,7 @@
   // 付箋に出すのは今動いている作業だけ。未着手はまだ始まっておらず、
   // 完了は終わっている。脇に置いて思い出したいのは進行中のものに限られる
   const rows = $derived(
-    tasks
-      .filter((t) => t.status === 'doing')
-      .sort((a, b) => (b.last_activity ?? '').localeCompare(a.last_activity ?? ''))
+    tasks.filter((t) => t.status === 'doing').sort(byPriorityThenActivity)
   );
 </script>
 
@@ -79,6 +79,9 @@
               : ''}"
           >
             <span class="name">{task.name}</span>
+            {#if isPriority(task)}
+              <span class="star" role="img" aria-label="優先" title="優先"><StarIcon size={11} /></span>
+            {/if}
             {#if task.on_hold_since}
               <span class="badge hold">保留</span>
             {:else if task.stale}
@@ -174,6 +177,14 @@
     border-left-color: var(--slate);
     background: var(--surface-sunk);
     color: var(--ink-2);
+  }
+  .star {
+    flex: none;
+    line-height: 0;
+    color: var(--manila-strong);
+  }
+  .row.held .star {
+    color: var(--slate);
   }
   .name {
     flex: 1;

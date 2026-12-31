@@ -9,6 +9,7 @@
   import { collectTags, dateOptionsFor, nameOptionsFor, filterTasks, hasTerms, matchHint, parseTerms } from '$lib/search';
   import { SEPARATOR, wantsNativeMenu, type MenuItem, type OpenMenu } from '$lib/menu';
   import { linkLabel } from '$lib/links';
+  import { isPriority, PRIORITY_HIGH } from '$lib/priority';
   import { parseLastView } from '$lib/lastView';
   import type { AppConfig, CalendarViewState, DeepArchiveListing, FolderEntry, FolderListing, ListViewState, MetaPatch, SavedFilter, SettingsTab, Status, Task, TaskLink, Theme, ViewName } from '$lib/types';
   import BoardView from '$lib/components/BoardView.svelte';
@@ -415,6 +416,17 @@
     menu = { x: e.clientX, y: e.clientY, items };
   }
 
+  function togglePriority(task: Task) {
+    handleSaveMeta(task, { priority: isPriority(task) ? null : PRIORITY_HIGH });
+  }
+
+  function priorityItem(task: Task): MenuItem {
+    return {
+      label: isPriority(task) ? '優先を外す' : '優先にする',
+      action: () => togglePriority(task),
+    };
+  }
+
   function taskMenu(e: MouseEvent, task: Task) {
     selectedPath = task.path;
     const items: MenuItem[] = [
@@ -437,7 +449,10 @@
         });
       }
     } else {
-      items.push({ label: '完了してアーカイブ', action: () => handleComplete(task) });
+      items.push(priorityItem(task), {
+        label: '完了してアーカイブ',
+        action: () => handleComplete(task),
+      });
     }
     openMenu(e, items);
   }
@@ -914,6 +929,8 @@
     const items: MenuItem[] = [
       { label: 'エクスプローラーで開く', action: () => handleOpen(task) },
       { label: 'パスをコピー', action: () => handleCopyPath(task) },
+      SEPARATOR,
+      priorityItem(task),
     ];
     if (task.links.length) {
       items.push(SEPARATOR);
@@ -1297,6 +1314,7 @@
           onopen={openCard}
           oncontext={taskMenu}
           onmenu={openMenu}
+          onstar={togglePriority}
           {deep}
         />
       {:else if view === 'cal'}
@@ -1324,6 +1342,7 @@
           onshowdone={showDoneInList}
           onpointerdown={drag.start}
           oncontext={taskMenu}
+          onstar={togglePriority}
           {deep}
         />
       {/if}

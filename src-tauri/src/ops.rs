@@ -30,6 +30,9 @@ pub struct MetaPatch {
     pub progress_mode: Option<ProgressMode>,
     /// 保留にするかどうか。開始時刻は受け取らず、切り替えた側で打つ
     pub on_hold: Option<bool>,
+    /// 優先度。null なら外す
+    #[serde(deserialize_with = "present")]
+    pub priority: Option<Option<String>>,
     pub links: Option<Vec<TaskLink>>,
     /// 要約。ほかの道具が書いたものを、利用者が画面で直したときに送られる。空なら消す
     pub summary: Option<String>,
@@ -132,6 +135,9 @@ fn apply_patch(meta: &mut TaskMeta, patch: MetaPatch) {
             (true, None) => Some(Local::now().to_rfc3339()),
             (false, _) => None,
         };
+    }
+    if let Some(priority) = patch.priority {
+        meta.priority = priority;
     }
     if meta.created_at.is_none() {
         meta.created_at = Some(Local::now().to_rfc3339());
@@ -1593,6 +1599,28 @@ mod tests {
         let patch: MetaPatch = serde_json::from_str(r#"{"due":null}"#).unwrap();
         save_meta_checked(dir.path(), patch).unwrap();
         assert_eq!(scan::load_meta(dir.path()).unwrap().0.due, None);
+    }
+
+    /// ★ の付け外しはほかの項目を変えず、外せばキーごと消える。
+    /// 知らない段階の値は、ほかの項目を保存しても残る
+    #[test]
+    fn priority_is_set_cleared_and_otherwise_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(META_FILE);
+        fs::write(&file, r#"{"memo":"残す","priority":"low"}"#).unwrap();
+        let save = |json: &str| {
+            save_meta_checked(dir.path(), serde_json::from_str(json).unwrap()).unwrap();
+            scan::load_meta(dir.path()).unwrap().0
+        };
+        assert_eq!(
+            save(r#"{"status":"doing"}"#).priority.as_deref(),
+            Some("low")
+        );
+        let starred = save(r#"{"priority":"high"}"#);
+        assert_eq!(starred.priority.as_deref(), Some("high"));
+        assert_eq!(starred.memo, "残す");
+        assert_eq!(save(r#"{"priority":null}"#).priority, None);
+        assert!(!fs::read_to_string(&file).unwrap().contains("priority"));
     }
 
     /// 壊れた記録には、指紋を渡さない保存でも書き込まない
